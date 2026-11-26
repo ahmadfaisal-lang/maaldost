@@ -1,0 +1,823 @@
+{
+  "id": "mdPriceBroadcast",
+  "name": "price-broadcast",
+  "active": false,
+  "nodes": [
+    {
+      "id": "3efc8af7-3aba-480e-a9cf-ee9f8ff78d9b",
+      "name": "Start broadcast (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "3821815b-60c5-4eb6-ad9f-8516544883aa",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "maaldost-price-broadcast",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "ae89fc1a-9cc9-4300-ad34-7b311154c6c8",
+      "name": "Valid key?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e20957d8-757d-4ced-af7e-4050830f8196",
+              "leftValue": "={{ $json.headers['x-internal-key'] }}",
+              "rightValue": "={{ $env.INTERNAL_API_KEY }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "50ccdb63-9a54-4c02-a2a4-c0ca2c9ce5e9",
+      "name": "Daily 10:30 resume",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 10 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f96f7ef4-b681-4051-a3f7-895f50171489",
+      "name": "Active broadcasts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        320
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/broadcasts/active",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "6b6a3c05-fb77-4f31-a43b-1ec554039dbb",
+      "name": "From webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        100
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { broadcastId: $input.first().json.body.broadcastId } }];"
+      }
+    },
+    {
+      "id": "82fff176-151a-4a9f-a074-236d622947f4",
+      "name": "First active",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const b = ($input.first().json.broadcasts ?? [])[0];\nreturn [{ json: { broadcastId: b ? b.id : null } }];"
+      }
+    },
+    {
+      "id": "f2a7ec4e-7fa6-4010-ae6a-6844bf7fa051",
+      "name": "Broadcast to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5a498a37-21a4-4bc0-a5d3-f5a7142bba5b",
+              "leftValue": "={{ $json.broadcastId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "50fca016-72a9-41e3-afc7-60ba4925331c",
+      "name": "Broadcast",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        800,
+        160
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8573d71b-6f86-4d60-a10b-db2116c6500b",
+              "name": "broadcastId",
+              "value": "={{ $json.broadcastId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "96feb572-0603-4219-af3f-a626cd3203b3",
+      "name": "Run start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'price-broadcast', trigger: 'webhook', status: 'running', executionId: $execution.id, input: { broadcastId: $json.broadcastId } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d7cda047-cfde-48a8-a2fd-8949e0063970",
+      "name": "Get next batch (10)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/broadcast/{{ $('Broadcast').first().json.broadcastId }}/next?size=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "1b3ddcbe-34a5-4dba-a691-9f66ea2fc71e",
+      "name": "Split recipients",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json.recipients ?? [];\nreturn r.length ? r.map((x) => ({ json: x })) : [{ json: { none: true, status: $input.first().json.status } }];"
+      }
+    },
+    {
+      "id": "fdca7b5b-3574-4d35-aaa0-c6a8949f1ba6",
+      "name": "Has recipients?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b16013cd-ffcd-4e73-ab29-356e5cc94c0f",
+              "leftValue": "={{ $json.none === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "5d4abf15-b5ad-458e-a860-87a157156469",
+      "name": "Loop over recipients",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1800,
+        80
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {
+          "reset": "={{ $prevNode.name === 'Has recipients?' }}"
+        }
+      }
+    },
+    {
+      "id": "8c21dac0-3583-4ee9-a304-77dbe81e235b",
+      "name": "Record outbound (opt-in + daily cap)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/outbound/record",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ farmerId: $('Loop over recipients').item.json.farmerId, kind: 'price_update', refId: $('Broadcast').first().json.broadcastId, text: $('Loop over recipients').item.json.text }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "c36de265-9897-4af5-aead-a8eaf65375b5",
+      "name": "Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7dc6ae95-e119-4d9e-a4e2-53ba8d0bc1ed",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f2556909-cae8-450e-a216-bfd4df03e25d",
+      "name": "Send via Chatwoot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/outbound/deliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ farmerId: $('Loop over recipients').item.json.farmerId, conversationId: $('Loop over recipients').item.json.conversationId, kind: 'price_update', refId: $('Broadcast').first().json.broadcastId, text: $json.text ?? $('Loop over recipients').item.json.text }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "0f6ce858-7d26-49a5-acfa-aca2dc333736",
+      "name": "Wait 20-60 s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2600,
+        80
+      ],
+      "webhookId": "9f3154fb-ca7c-403c-a95a-fb2a061e69a6",
+      "parameters": {
+        "amount": "={{ (() => { const min = Number($env.OUTBOUND_MIN_GAP_SECONDS || 20); const max = Number($env.OUTBOUND_MAX_GAP_SECONDS || 60); return Math.round(min + Math.random() * (max - min)); })() }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "d8a0bb36-9e49-4ccf-a70e-77f99737396b",
+      "name": "Daily cap reached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4018ffa5-b179-445c-a41c-528dfe9571ba",
+              "leftValue": "={{ $json.stop === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "7e4ae86c-8ad0-413e-abde-2a82aafd7013",
+      "name": "Run end",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'price-broadcast', status: 'ok', output: { broadcastId: $('Broadcast').first().json.broadcastId, status: $json.status ?? 'done' } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "47d32b35-8a6f-4fc6-aaa0-845ba3cd3b90",
+      "name": "Run end (cap)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'price-broadcast', status: 'ok', output: { broadcastId: $('Broadcast').first().json.broadcastId, paused: 'daily cap reached, resumes tomorrow 10:30' } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "3706c26e-9e41-4fe4-ad48-82120deaa29c",
+      "name": "Nothing to send",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        800,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7b4d4e3b-eafe-4d0a-ae8b-ac688f5abe53",
+      "name": "Rejected (bad key)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Start broadcast (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Valid key?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid key?": {
+      "main": [
+        [
+          {
+            "node": "From webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected (bad key)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 10:30 resume": {
+      "main": [
+        [
+          {
+            "node": "Active broadcasts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Active broadcasts": {
+      "main": [
+        [
+          {
+            "node": "First active",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From webhook": {
+      "main": [
+        [
+          {
+            "node": "Broadcast to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First active": {
+      "main": [
+        [
+          {
+            "node": "Broadcast to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Broadcast to send?": {
+      "main": [
+        [
+          {
+            "node": "Broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Broadcast": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run start": {
+      "main": [
+        [
+          {
+            "node": "Get next batch (10)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get next batch (10)": {
+      "main": [
+        [
+          {
+            "node": "Split recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split recipients": {
+      "main": [
+        [
+          {
+            "node": "Has recipients?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has recipients?": {
+      "main": [
+        [
+          {
+            "node": "Loop over recipients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run end",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over recipients": {
+      "main": [
+        [
+          {
+            "node": "Get next batch (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record outbound (opt-in + daily cap)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record outbound (opt-in + daily cap)": {
+      "main": [
+        [
+          {
+            "node": "Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Send via Chatwoot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Daily cap reached?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Chatwoot": {
+      "main": [
+        [
+          {
+            "node": "Wait 20-60 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 20-60 s": {
+      "main": [
+        [
+          {
+            "node": "Loop over recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily cap reached?": {
+      "main": [
+        [
+          {
+            "node": "Run end (cap)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop over recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "generatedBy": "scripts/build-n8n-workflows.ts"
+  },
+  "tags": []
+}

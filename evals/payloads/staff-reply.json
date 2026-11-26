@@ -1,0 +1,17 @@
+{
+  "event": "message_created",
+  "id": "sample-staff-1",
+  "content": "Ji main dekhta hoon",
+  "message_type": "outgoing",
+  "private": false,
+  "sender": {
+    "id": 1,
+    "name": "Staff",
+    "type": "user"
+  },
+  "conversation": {
+    "id": 990000001,
+    "status": "open",
+    "inbox_id": 1
+  }
+}

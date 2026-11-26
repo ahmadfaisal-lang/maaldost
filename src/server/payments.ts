@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { farmers, ledgerEntries, orders, payments, type PaymentMethod } from "@/db/schema";
+import { config } from "@/lib/config";
+import { rs } from "@/lib/labels";
 import { matchPaymentToOrder } from "@/lib/payment-match";
 import { templates } from "@/lib/templates";
 import { HttpError } from "./http";
@@ -67,7 +69,10 @@ export async function claimPayment(
     txnId: pay.txnId,
     method,
     orderCode: match?.code ?? null,
+    farmerId: p.farmerId,
     conversationId: p.conversationId ?? null,
+    noteText: `💰 Payment screenshot: ${rs(pay.amount)} via ${method}${pay.txnId ? `, txn ${pay.txnId}` : ""}${match ? `, matched to ${match.code}` : ", no matching order"}. Verify: ${config.appUrl}/payments`,
+    labels: ["payment"],
     dryRun: p.dryRun,
   });
   return {
@@ -101,7 +106,7 @@ export async function verifyPayment(dealerId: string, paymentId: string, userId:
     orderCode: code,
     conversationId: pay.chatwootConversationId ?? f?.lastConversationId ?? null,
     farmerId: pay.farmerId,
-    text: templates.paymentVerified({ amount, code }),
+    farmerText: templates.paymentVerified({ amount, code }),
   });
   return { ok: true, paymentId: pay.id, amount, orderCode: code };
 }

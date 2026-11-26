@@ -1,0 +1,220 @@
+{
+  "id": "mdDailySummary01",
+  "name": "daily-owner-summary",
+  "active": false,
+  "nodes": [
+    {
+      "id": "bcf9f8c2-44c0-4afe-aa39-af86c8b7b287",
+      "name": "Daily 20:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "85f5cae1-99d7-497a-a1dc-8f6bc1c69b54",
+      "name": "Run start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'daily-owner-summary', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ee69381b-2f2f-44f7-a0bd-0f66ac01ab4a",
+      "name": "Daily summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/daily-summary",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "abd22442-d2f2-4a4a-a257-13729e2a6055",
+      "name": "Send to owner WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/staff-alert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, numbers: $json.ownerNumber ? [$json.ownerNumber] : [], skip: !$json.ownerNumber }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "7e3c21ab-caa0-4958-a35c-7a66278664f1",
+      "name": "Run end",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'daily-owner-summary', status: 'ok', output: { text: $('Daily summary').first().json.text, sent: $json.sent ?? 0, skipped: $json.skipped ?? false } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Daily 20:00": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run start": {
+      "main": [
+        [
+          {
+            "node": "Daily summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily summary": {
+      "main": [
+        [
+          {
+            "node": "Send to owner WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to owner WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Run end",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "generatedBy": "scripts/build-n8n-workflows.ts"
+  },
+  "tags": []
+}

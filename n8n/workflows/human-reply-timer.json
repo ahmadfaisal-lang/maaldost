@@ -1,0 +1,422 @@
+{
+  "id": "mdHumanReplyTmr1",
+  "name": "human-reply-timer",
+  "active": false,
+  "nodes": [
+    {
+      "id": "9639ce27-63ec-4153-ab59-5560a3936f49",
+      "name": "Every 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "62675102-fa72-4f3a-a3ff-b9644c1d3b7d",
+      "name": "Run start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'human-reply-timer', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "aec67877-2785-416d-a3e1-de3cd0ec0d9f",
+      "name": "Stale handoffs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/stale-handoffs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "16f6623c-ec86-4a0d-ae89-7ccee1a6603d",
+      "name": "Split handoffs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst list = (r.handoffs ?? []).filter((h) => h.pingDue || h.afterHoursNoticeDue);\nreturn list.length ? list.map((h) => ({ json: { ...h, staffNumbers: r.staffNumbers } })) : [{ json: { none: true } }];"
+      }
+    },
+    {
+      "id": "69ebe465-5b49-45f5-ab14-af2d76781577",
+      "name": "Anyone waiting?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6ad8ac55-a8c6-478e-a8ce-fc4b34475279",
+              "leftValue": "={{ $json.none === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "eb565773-b9f8-48d3-a237-c63937834634",
+      "name": "Ping staff (WhatsApp + note)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/staff-alert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $('Split handoffs').item.json.staffText, conversationId: $('Split handoffs').item.json.conversationId, skip: !$('Split handoffs').item.json.pingDue }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "9a931ce3-9db2-4225-a49a-3596b89f5323",
+      "name": "After-hours notice to farmer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/outbound/deliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ farmerId: $('Split handoffs').item.json.farmerId, conversationId: $('Split handoffs').item.json.conversationId, kind: 'after_hours', text: $('Split handoffs').item.json.farmerText, skip: !$('Split handoffs').item.json.afterHoursNoticeDue }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "6e2ea3f4-de0b-479a-a56a-95ef7ba2ff10",
+      "name": "Mark handled",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/stale-handoffs/ack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ handoffId: $('Split handoffs').item.json.handoffId, pinged: !!$('Split handoffs').item.json.pingDue, afterHoursNotice: !!$('Split handoffs').item.json.afterHoursNoticeDue }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "279887db-d575-4c12-aaca-9b8b5ba7b547",
+      "name": "Run end",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'human-reply-timer', status: 'ok', output: { waiting: $('Split handoffs').all().length } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a199cbc8-b74a-4e0d-afaf-80022c0aa325",
+      "name": "Run end (nobody waiting)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'human-reply-timer', status: 'ok', output: { waiting: 0 } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Every 10 min": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run start": {
+      "main": [
+        [
+          {
+            "node": "Stale handoffs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stale handoffs": {
+      "main": [
+        [
+          {
+            "node": "Split handoffs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split handoffs": {
+      "main": [
+        [
+          {
+            "node": "Anyone waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anyone waiting?": {
+      "main": [
+        [
+          {
+            "node": "Ping staff (WhatsApp + note)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run end (nobody waiting)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ping staff (WhatsApp + note)": {
+      "main": [
+        [
+          {
+            "node": "After-hours notice to farmer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After-hours notice to farmer": {
+      "main": [
+        [
+          {
+            "node": "Mark handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark handled": {
+      "main": [
+        [
+          {
+            "node": "Run end",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "generatedBy": "scripts/build-n8n-workflows.ts"
+  },
+  "tags": []
+}

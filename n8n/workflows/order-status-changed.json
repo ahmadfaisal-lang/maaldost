@@ -1,0 +1,238 @@
+{
+  "id": "mdOrderStatusCh1",
+  "name": "order-status-changed",
+  "active": false,
+  "nodes": [
+    {
+      "id": "13447c6c-5c12-4c04-a06c-5b0d111c916a",
+      "name": "Order status changed (from API)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "1112e037-8329-45f7-a158-fbf9bd18392a",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "maaldost-order-status-changed",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "419d1eef-7c85-4f7a-af3e-4de8b70758ce",
+      "name": "Valid key?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e20957d8-757d-4ced-af7e-4050830f8196",
+              "leftValue": "={{ $json.headers['x-internal-key'] }}",
+              "rightValue": "={{ $env.INTERNAL_API_KEY }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0736a4af-80f4-4179-a4c4-f4c7c3cdb952",
+      "name": "Run start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'order-status-changed', trigger: 'webhook', status: 'running', executionId: $execution.id, input: { code: $json.body.code, status: $json.body.status } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "e215870a-5e14-4ff1-a950-2000309cfb1f",
+      "name": "Tell farmer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/outbound/deliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ farmerId: $('Order status changed (from API)').first().json.body.farmerId, conversationId: $('Order status changed (from API)').first().json.body.conversationId, kind: 'order_update', text: $('Order status changed (from API)').first().json.body.farmerText, dryRun: $('Order status changed (from API)').first().json.body.dryRun }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "49409704-591f-4501-a1c4-f252e7ea25e9",
+      "name": "Run end",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MAALDOST_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Run start').first().json.id, name: 'order-status-changed', status: 'ok', output: { code: $('Order status changed (from API)').first().json.body.code, status: $('Order status changed (from API)').first().json.body.status, delivered: $('Tell farmer').first().json.ok } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "abe36f4a-b544-40f1-a83f-eaf87ea5c400",
+      "name": "Rejected (bad key)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        400,
+        320
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Order status changed (from API)": {
+      "main": [
+        [
+          {
+            "node": "Valid key?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid key?": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected (bad key)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run start": {
+      "main": [
+        [
+          {
+            "node": "Tell farmer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell farmer": {
+      "main": [
+        [
+          {
+            "node": "Run end",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "generatedBy": "scripts/build-n8n-workflows.ts"
+  },
+  "tags": []
+}

@@ -4,13 +4,40 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["exec", "next", "dev", "--webpack", "-p", "3010"],
+      "runtimeArgs": [
+        "exec",
+        "next",
+        "dev",
+        "--webpack",
+        "-p",
+        "3010"
+      ],
       "port": 3010
     },
     {
       "name": "web-prod",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["exec", "next", "start", "-p", "3010"],
+      "runtimeArgs": [
+        "exec",
+        "next",
+        "start",
+        "-p",
+        "3010"
+      ],
+      "port": 3010
+    },
+    {
+      "name": "web-prod-fakekey",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "GOOGLE_GENERATIVE_AI_API_KEY=invalid-test-key",
+        "pnpm",
+        "exec",
+        "next",
+        "start",
+        "-p",
+        "3010"
+      ],
       "port": 3010
     }
   ]

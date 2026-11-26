@@ -1,0 +1,42 @@
+{
+  "event": "message_created",
+  "id": "sample-text-1",
+  "content": "meri 5 bhainsein 8 litre doodh deti hain, kitni wanda chahiye?",
+  "message_type": "incoming",
+  "content_type": "text",
+  "private": false,
+  "attachments": [],
+  "sender": {
+    "id": 901,
+    "name": "Sample Farmer",
+    "phone_number": "+923990000001",
+    "identifier": "923990000001@c.us",
+    "type": "contact"
+  },
+  "conversation": {
+    "id": 990000001,
+    "status": "pending",
+    "inbox_id": 1,
+    "contact_inbox": {
+      "source_id": "sample-source-id"
+    },
+    "meta": {
+      "sender": {
+        "id": 901,
+        "name": "Sample Farmer",
+        "phone_number": "+923990000001",
+        "identifier": "923990000001@c.us",
+        "type": "contact"
+      }
+    }
+  },
+  "inbox": {
+    "id": 1,
+    "name": "WhatsApp (WAHA)"
+  },
+  "account": {
+    "id": 1,
+    "name": "MaalDost"
+  },
+  "dry_run": true
+}

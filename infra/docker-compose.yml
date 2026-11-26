@@ -21,6 +21,9 @@ x-chatwoot-env: &chatwoot-env
   RAILS_LOG_TO_STDOUT: "true"
   LOG_LEVEL: info
   RAILS_MAX_THREADS: "5"
+  # Chatwoot 4.x refuses webhooks to private IPs (SSRF filter). Our agent-bot webhook (n8n) and inbox
+  # webhook (WAHA) are compose service names on the private network, so this must be on.
+  SAFE_FETCH_ALLOW_PRIVATE_NETWORK: "true"
   TZ: ${TZ:-Asia/Karachi}
 
 services:

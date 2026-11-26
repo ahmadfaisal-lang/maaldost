@@ -258,7 +258,7 @@ export async function confirmOrder(
     await db.update(products).set({ stockBags: sql`greatest(0, ${products.stockBags} - ${it.qtyBags})` }).where(eq(products.id, it.productId));
   }
   const url = trackUrl(updated);
-  await notifyWorkflow("order-confirmed", { orderId: o.id, code: o.code, conversationId: o.chatwootConversationId, trackUrl: url });
+  await notifyWorkflow("order-confirmed", await orderConfirmedPayload(dealerId, updated, o.items, url));
   return {
     orderId: o.id,
     code: o.code,
@@ -267,6 +267,40 @@ export async function confirmOrder(
     deliveryDate: o.deliveryDate,
     trackUrl: url,
     say: templates.orderConfirmed({ code: o.code, total: o.total, deliveryDate: o.deliveryDate, trackUrl: url }),
+  };
+}
+
+/** Everything the order-confirmed workflow needs, with texts built from src/lib/templates.ts. */
+async function orderConfirmedPayload(dealerId: string, o: Order, items: { qtyBags: number; productName: string }[], url: string) {
+  const [f] = await db.select().from(farmers).where(eq(farmers.id, o.farmerId)).limit(1);
+  const area = o.areaId ? (await db.select().from(areas).where(eq(areas.id, o.areaId)).limit(1))[0] : null;
+  const itemsText = items.map((i) => `${i.qtyBags} bori ${i.productName}`).join(", ");
+  const mapUrl =
+    o.lat && o.lng
+      ? `https://maps.google.com/?q=${o.lat},${o.lng}`
+      : `https://maps.google.com/?q=${encodeURIComponent([o.address, area?.name, config.tz.includes("Karachi") ? "Pakistan" : ""].filter(Boolean).join(", "))}`;
+  return {
+    orderId: o.id,
+    code: o.code,
+    farmerId: o.farmerId,
+    conversationId: o.chatwootConversationId ?? f?.lastConversationId ?? null,
+    trackUrl: url,
+    source: o.source,
+    notifyFarmer: o.source !== "whatsapp_ai",
+    farmerText: templates.orderConfirmed({ code: o.code, total: o.total, deliveryDate: o.deliveryDate, trackUrl: url }),
+    noteText: `🧾 Order ${o.code} confirmed (${o.source.replace("_", " ")}): ${itemsText}. Total ${rs(o.total)} · ${o.paymentMethod}. Delivery ${o.deliveryDate ?? "-"}${area ? ` (${area.name})` : ""}. ${url}`,
+    staffNumbers: config.outbound.staffNumbers,
+    staffText: templates.staffAlertOrder({
+      code: o.code,
+      farmer: f?.name ?? "Farmer",
+      phone: f?.phone ?? "",
+      items: itemsText,
+      total: o.total,
+      area: area?.name,
+      address: o.address,
+      mapUrl,
+      payment: o.paymentMethod,
+    }),
   };
 }
 
@@ -281,7 +315,14 @@ export async function cancelOrder(dealerId: string, orderId: string, byUserId?: 
     for (const it of o.items) {
       await db.update(products).set({ stockBags: sql`${products.stockBags} + ${it.qtyBags}` }).where(eq(products.id, it.productId));
     }
-    await notifyWorkflow("order-status-changed", { orderId: o.id, code: o.code, status: "cancelled", conversationId: o.chatwootConversationId });
+    await notifyWorkflow("order-status-changed", {
+      orderId: o.id,
+      code: o.code,
+      status: "cancelled",
+      farmerId: o.farmerId,
+      conversationId: o.chatwootConversationId,
+      farmerText: templates.orderCancelled({ code: o.code }),
+    });
   }
   return { orderId: o.id, code: o.code, status: "cancelled", say: templates.orderCancelled({ code: o.code }) };
 }
@@ -308,6 +349,7 @@ export async function changeOrderStatus(dealerId: string, orderId: string, to: O
     farmerId: o.farmerId,
     rider: rider?.name ?? null,
     riderPhone: rider?.phone ?? null,
+    farmerText: to === "dispatched" ? templates.orderDispatched({ code: o.code, rider: rider?.name, riderPhone: rider?.phone }) : templates.orderDelivered({ code: o.code }),
   });
   return { orderId: o.id, code: o.code, status: to };
 }

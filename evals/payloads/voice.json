@@ -1,0 +1,50 @@
+{
+  "event": "message_created",
+  "id": "sample-voice-1",
+  "content": "",
+  "message_type": "incoming",
+  "content_type": "text",
+  "private": false,
+  "attachments": [
+    {
+      "id": 1,
+      "file_type": "audio",
+      "content_type": "audio/ogg",
+      "data_url": "http://localhost:3001/rails/active_storage/blobs/redirect/SAMPLE/voice.oga",
+      "extension": "oga"
+    }
+  ],
+  "sender": {
+    "id": 901,
+    "name": "Sample Farmer",
+    "phone_number": "+923990000001",
+    "identifier": "923990000001@c.us",
+    "type": "contact"
+  },
+  "conversation": {
+    "id": 990000001,
+    "status": "pending",
+    "inbox_id": 1,
+    "contact_inbox": {
+      "source_id": "sample-source-id"
+    },
+    "meta": {
+      "sender": {
+        "id": 901,
+        "name": "Sample Farmer",
+        "phone_number": "+923990000001",
+        "identifier": "923990000001@c.us",
+        "type": "contact"
+      }
+    }
+  },
+  "inbox": {
+    "id": 1,
+    "name": "WhatsApp (WAHA)"
+  },
+  "account": {
+    "id": 1,
+    "name": "MaalDost"
+  },
+  "dry_run": true
+}
