@@ -12,7 +12,7 @@ export async function kpis(dealerId: string, days: 1 | 7) {
     .select({
       n: count(),
       revenue: sql<number>`coalesce(sum(${orders.total}),0)::int`,
-      bags: sql<number>`coalesce(sum((select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = ${orders.id})),0)::int`,
+      bags: sql<number>`coalesce(sum((select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = "orders"."id")),0)::int`,
     })
     .from(orders)
     .where(and(eq(orders.dealerId, dealerId), gte(orders.confirmedAt, since), sql`${orders.status} <> 'cancelled'`));

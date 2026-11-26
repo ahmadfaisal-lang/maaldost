@@ -386,8 +386,8 @@ export async function listOrders(dealerId: string, filters: { status?: OrderStat
       farmerName: farmers.name,
       farmerPhone: farmers.phone,
       areaName: areas.name,
-      bags: sql<number>`(select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = ${orders.id})::int`,
-      paid: sql<number>`(select coalesce(sum(amount),0) from payments p where p.order_id = ${orders.id} and p.status = 'verified')::int`,
+      bags: sql<number>`(select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = "orders"."id")::int`,
+      paid: sql<number>`(select coalesce(sum(amount),0) from payments p where p.order_id = "orders"."id" and p.status = 'verified')::int`,
     })
     .from(orders)
     .innerJoin(farmers, eq(farmers.id, orders.farmerId))

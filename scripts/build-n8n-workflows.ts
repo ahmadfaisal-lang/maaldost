@@ -153,11 +153,32 @@ function randomWait(name: string, position: [number, number], wfId: string): Omi
   };
 }
 
+/** "Run now" from the n8n editor and from the CLI (`n8n execute --id=...`), both wired to `target`. */
+function manualTriggers(wf: WF, target: string, position: [number, number]) {
+  wf.add({ name: "Run now (editor)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position, parameters: {} });
+  wf.add({
+    name: "Run now (CLI / other workflow)",
+    type: "n8n-nodes-base.executeWorkflowTrigger",
+    typeVersion: 1.1,
+    position: [position[0], position[1] + 140],
+    parameters: { inputSource: "passthrough" },
+  });
+  wf.link("Run now (editor)", target);
+  wf.link("Run now (CLI / other workflow)", target);
+}
+
 const keyCheck = (name: string, position: [number, number]) =>
   ifNode(name, [{ left: "={{ $json.headers['x-internal-key'] }}", op: "equals", right: "={{ $env.INTERNAL_API_KEY }}" }], position);
 
 const runStart = (wf: string, trigger: "schedule" | "webhook", position: [number, number], input = "{}") =>
-  api("Run start", "POST", "/api/workflows/runs", `={{ JSON.stringify({ name: '${wf}', trigger: '${trigger}', status: 'running', executionId: $execution.id, input: ${input} }) }}`, position, { executeOnce: true });
+  api(
+    "Run start",
+    "POST",
+    "/api/workflows/runs",
+    `={{ JSON.stringify({ name: '${wf}', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : '${trigger}', status: 'running', executionId: $execution.id, input: ${input} }) }}`,
+    position,
+    { executeOnce: true },
+  );
 
 const runEnd = (wf: string, position: [number, number], output = "{}", name = "Run end") =>
   api(name, "POST", "/api/workflows/runs", `={{ JSON.stringify({ id: $('Run start').first().json.id, name: '${wf}', status: 'ok', output: ${output} }) }}`, position, { executeOnce: true });
@@ -484,6 +505,7 @@ function reminderWorkflow(id: string, name: string, kind: "reorder" | "credit", 
   wf.add(runEnd(name, [1840, 320], `{ stoppedAt: 'daily cap', due: ($('Get due farmers').first().json.due ?? []).length }`, "Run end (cap)"));
   wf.add(runEnd(name, [1000, 320], "{ due: 0 }", "Run end (nobody due)"));
   wf.chain(trigger, "Run start", "Get due farmers", "Split due", "Anyone due?");
+  manualTriggers(wf, "Run start", [0, 380]);
   wf.link("Anyone due?", "Loop over farmers", 0);
   wf.link("Anyone due?", "Run end (nobody due)", 1);
   wf.link("Loop over farmers", "Run end", 0); // done
@@ -542,6 +564,7 @@ function priceBroadcast() {
   wf.link("Valid key?", "From webhook", 0);
   wf.link("Valid key?", "Rejected (bad key)", 1);
   wf.link("Daily 10:30 resume", "Active broadcasts");
+  manualTriggers(wf, "Active broadcasts", [0, 480]);
   wf.link("Active broadcasts", "First active");
   wf.link("From webhook", "Broadcast to send?");
   wf.link("First active", "Broadcast to send?");
@@ -583,6 +606,7 @@ function humanReplyTimer() {
   wf.add(runEnd("human-reply-timer", [1600, 120], "{ waiting: $('Split handoffs').all().length }"));
   wf.add(runEnd("human-reply-timer", [1000, 320], "{ waiting: 0 }", "Run end (nobody waiting)"));
   wf.chain("Every 10 min", "Run start", "Stale handoffs", "Split handoffs", "Anyone waiting?");
+  manualTriggers(wf, "Run start", [0, 380]);
   wf.link("Anyone waiting?", "Ping staff (WhatsApp + note)", 0);
   wf.link("Anyone waiting?", "Run end (nobody waiting)", 1);
   wf.chain("Ping staff (WhatsApp + note)", "After-hours notice to farmer", "Mark handled", "Run end");
@@ -598,6 +622,7 @@ function dailySummary() {
   wf.add(api("Send to owner WhatsApp", "POST", "/api/workflows/staff-alert", "={{ JSON.stringify({ text: $json.text, numbers: $json.ownerNumber ? [$json.ownerNumber] : [], skip: !$json.ownerNumber }) }}", [600, 200]));
   wf.add(runEnd("daily-owner-summary", [800, 200], "{ text: $('Daily summary').first().json.text, sent: $json.sent ?? 0, skipped: $json.skipped ?? false }"));
   wf.chain("Daily 20:00", "Run start", "Daily summary", "Send to owner WhatsApp", "Run end");
+  manualTriggers(wf, "Run start", [0, 380]);
   return wf;
 }
 

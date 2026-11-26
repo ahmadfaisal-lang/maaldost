@@ -13,7 +13,7 @@ export async function openOrdersForMatching(dealerId: string, farmerId: string) 
   const list = await db
     .select({
       o: orders,
-      paid: sql<number>`(select coalesce(sum(amount),0) from payments p where p.order_id = ${orders.id} and p.status in ('verified','claimed'))::int`,
+      paid: sql<number>`(select coalesce(sum(amount),0) from payments p where p.order_id = "orders"."id" and p.status in ('verified','claimed'))::int`,
     })
     .from(orders)
     .where(and(eq(orders.dealerId, dealerId), eq(orders.farmerId, farmerId), inArray(orders.status, ["confirmed", "dispatched", "delivered"])))

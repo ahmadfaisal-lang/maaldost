@@ -46,7 +46,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'daily-owner-summary', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'daily-owner-summary', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
         "options": {
           "response": {
             "response": {
@@ -157,6 +157,30 @@
         }
       },
       "executeOnce": true
+    },
+    {
+      "id": "6b6a6307-3d5f-4e7c-adb7-eeebb94f6c08",
+      "name": "Run now (editor)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        380
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e1179c93-0621-4a87-aa35-9be12559bc20",
+      "name": "Run now (CLI / other workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     }
   ],
   "connections": {
@@ -198,6 +222,28 @@
         [
           {
             "node": "Run end",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (editor)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (CLI / other workflow)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
             "type": "main",
             "index": 0
           }

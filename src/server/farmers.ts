@@ -202,7 +202,7 @@ export async function listFarmers(
   if (filters.optIn === "price") where.push(eq(farmers.optInPriceUpdates, true));
   if (filters.optIn === "none") where.push(sql`${farmers.optInReminders} = false and ${farmers.optInPriceUpdates} = false`);
   const rows = await db
-    .select({ f: farmers, areaName: areas.name, herdCount: sql<number>`(select coalesce(sum(count),0) from herds h where h.farmer_id = ${farmers.id})::int` })
+    .select({ f: farmers, areaName: areas.name, herdCount: sql<number>`(select coalesce(sum(count),0) from herds h where h.farmer_id = "farmers"."id")::int` })
     .from(farmers)
     .leftJoin(areas, eq(areas.id, farmers.areaId))
     .where(and(...where))

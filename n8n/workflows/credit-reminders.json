@@ -46,7 +46,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'credit-reminders', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'credit-reminders', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
         "options": {
           "response": {
             "response": {
@@ -408,6 +408,30 @@
         }
       },
       "executeOnce": true
+    },
+    {
+      "id": "543e950e-10e0-4363-aa68-7343c7b1abc3",
+      "name": "Run now (editor)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        380
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "96ba39d7-53b8-40d3-a3e8-6453ad3b7f16",
+      "name": "Run now (CLI / other workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     }
   ],
   "connections": {
@@ -449,6 +473,28 @@
         [
           {
             "node": "Anyone due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (editor)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (CLI / other workflow)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
             "type": "main",
             "index": 0
           }

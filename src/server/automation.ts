@@ -335,7 +335,7 @@ export async function dailySummary(dealerId: string, now = new Date()) {
   const dealer = await getDealer(dealerId);
   const start = startOfZonedDay(now, config.tz);
   const todays = await db
-    .select({ o: orders, bags: sql<number>`(select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = ${orders.id})::int` })
+    .select({ o: orders, bags: sql<number>`(select coalesce(sum(qty_bags),0) from order_items oi where oi.order_id = "orders"."id")::int` })
     .from(orders)
     .where(and(eq(orders.dealerId, dealerId), gte(orders.confirmedAt, start)));
   const revenue = todays.reduce((s, r) => s + (r.o.status === "cancelled" ? 0 : r.o.total), 0);

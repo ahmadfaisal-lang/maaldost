@@ -213,7 +213,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'price-broadcast', trigger: 'webhook', status: 'running', executionId: $execution.id, input: { broadcastId: $json.broadcastId } }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'price-broadcast', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'webhook', status: 'running', executionId: $execution.id, input: { broadcastId: $json.broadcastId } }) }}",
         "options": {
           "response": {
             "response": {
@@ -564,6 +564,30 @@
         0
       ],
       "parameters": {}
+    },
+    {
+      "id": "ce8dc2d9-b5a2-4e29-afb1-a26850db6536",
+      "name": "Run now (editor)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "1eb24b9b-b1ff-4a1d-ab39-4be335a8ed90",
+      "name": "Run now (CLI / other workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        620
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     }
   ],
   "connections": {
@@ -597,6 +621,28 @@
       ]
     },
     "Daily 10:30 resume": {
+      "main": [
+        [
+          {
+            "node": "Active broadcasts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (editor)": {
+      "main": [
+        [
+          {
+            "node": "Active broadcasts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (CLI / other workflow)": {
       "main": [
         [
           {

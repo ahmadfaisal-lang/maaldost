@@ -77,7 +77,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'order-status-changed', trigger: 'webhook', status: 'running', executionId: $execution.id, input: { code: $json.body.code, status: $json.body.status } }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'order-status-changed', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'webhook', status: 'running', executionId: $execution.id, input: { code: $json.body.code, status: $json.body.status } }) }}",
         "options": {
           "response": {
             "response": {

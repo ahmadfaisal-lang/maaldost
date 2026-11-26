@@ -46,7 +46,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'reorder-reminders', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'reorder-reminders', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
         "options": {
           "response": {
             "response": {
@@ -408,6 +408,30 @@
         }
       },
       "executeOnce": true
+    },
+    {
+      "id": "6b44fd09-1761-49a8-a96a-923eda934603",
+      "name": "Run now (editor)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        380
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "49b744b4-127d-41fd-a1b4-3118f8ee5894",
+      "name": "Run now (CLI / other workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     }
   ],
   "connections": {
@@ -449,6 +473,28 @@
         [
           {
             "node": "Anyone due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (editor)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (CLI / other workflow)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
             "type": "main",
             "index": 0
           }

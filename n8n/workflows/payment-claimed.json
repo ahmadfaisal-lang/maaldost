@@ -77,7 +77,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'payment-claimed', trigger: 'webhook', status: 'running', executionId: $execution.id, input: { amount: $json.body.amount, orderCode: $json.body.orderCode } }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'payment-claimed', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'webhook', status: 'running', executionId: $execution.id, input: { amount: $json.body.amount, orderCode: $json.body.orderCode } }) }}",
         "options": {
           "response": {
             "response": {

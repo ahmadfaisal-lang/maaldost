@@ -31,7 +31,7 @@ export async function outboundStatus(dealerId: string) {
 
 export type RecordResult =
   | { ok: true; remaining: number; text?: string }
-  | { ok: false; status: 409 | 403 | 404; reason: "cap_reached" | "not_opted_in" | "opted_out" | "farmer_not_found"; remaining: number };
+  | { ok: false; status: 409 | 403 | 404; reason: "cap_reached" | "not_opted_in" | "opted_out" | "farmer_not_found" | "never_messaged"; remaining: number };
 
 /**
  * Reserve one outbound slot. Serialised per dealer with an advisory lock so parallel workflow runs
@@ -48,6 +48,10 @@ export async function recordOutbound(
     if (!f) return { ok: false, status: 404, reason: "farmer_not_found", remaining: 0 } as const;
     if (!isAllowedKind(f, p.kind)) {
       return { ok: false, status: 403, reason: f.optedOutAt ? "opted_out" : "not_opted_in", remaining: 0 } as const;
+    }
+    // WhatsApp ban-risk rule: bot-initiated messages only to farmers who have a chat with us (they messaged first)
+    if (countsTowardCap(p.kind) && !f.lastConversationId && !f.chatwootContactId) {
+      return { ok: false, status: 403, reason: "never_messaged", remaining: 0 } as const;
     }
     let remaining = Number.POSITIVE_INFINITY;
     if (countsTowardCap(p.kind)) {

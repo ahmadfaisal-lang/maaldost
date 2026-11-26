@@ -46,7 +46,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ name: 'human-reply-timer', trigger: 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
+        "jsonBody": "={{ JSON.stringify({ name: 'human-reply-timer', trigger: ($execution.mode === 'manual' || $execution.mode === 'cli' || $execution.mode === 'integrated') ? 'manual' : 'schedule', status: 'running', executionId: $execution.id, input: {} }) }}",
         "options": {
           "response": {
             "response": {
@@ -308,6 +308,30 @@
         }
       },
       "executeOnce": true
+    },
+    {
+      "id": "3a25782d-6db7-433c-aa94-a1415a150105",
+      "name": "Run now (editor)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        380
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7bd4ad74-0f43-4a37-a765-509e93441f1b",
+      "name": "Run now (CLI / other workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     }
   ],
   "connections": {
@@ -349,6 +373,28 @@
         [
           {
             "node": "Anyone waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (editor)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (CLI / other workflow)": {
+      "main": [
+        [
+          {
+            "node": "Run start",
             "type": "main",
             "index": 0
           }
