@@ -1,0 +1,23 @@
+# Production reverse proxy with automatic HTTPS (Let's Encrypt).
+# Domains come from .env: APP_DOMAIN, CHATWOOT_DOMAIN, N8N_DOMAIN, ACME_EMAIL.
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+{$CHATWOOT_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy chatwoot:3000
+}
+
+{$N8N_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy n8n:5678
+}
+
+# WAHA's dashboard stays private. To reach it, use an SSH tunnel:
+#   ssh -L 3002:localhost:3002 user@server   then open http://localhost:3002/dashboard

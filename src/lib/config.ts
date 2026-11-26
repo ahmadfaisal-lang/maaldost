@@ -38,17 +38,22 @@ export const config = {
     get llmAvailable() {
       return this.provider === "openai" ? !!this.openaiKey : !!this.googleKey;
     },
+    /** Requested provider if its key exists, else whichever key exists, else offline. */
     get embeddingProvider(): "openai" | "google" | "local" {
       const p = process.env.EMBEDDING_PROVIDER;
       if (p === "local") return "local";
-      if (p === "google") return this.googleKey ? "google" : "local";
-      if (p === "openai" || !p) return this.openaiKey ? "openai" : "local";
+      if (p === "google" && this.googleKey) return "google";
+      if ((p === "openai" || !p) && this.openaiKey) return "openai";
+      if (this.openaiKey) return "openai";
+      if (this.googleKey) return "google";
       return "local";
     },
     get embeddingModel() {
       const p = this.embeddingProvider;
       if (p === "local") return "local-hash-v1";
-      return process.env.EMBEDDING_MODEL || (p === "google" ? "gemini-embedding-001" : "text-embedding-3-small");
+      const m = process.env.EMBEDDING_MODEL || "";
+      if (p === "google") return m && !m.startsWith("text-embedding") ? m : "gemini-embedding-001";
+      return m && m.startsWith("text-embedding") ? m : "text-embedding-3-small";
     },
     get embeddingDimensions() {
       return num(process.env.EMBEDDING_DIMENSIONS, 1536);

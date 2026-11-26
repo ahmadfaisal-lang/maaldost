@@ -38,3 +38,22 @@ describe("WhatsApp chat ids", () => {
     expect(waMeLink("+923001234567", "salam")).toBe("https://wa.me/923001234567?text=salam");
   });
 });
+
+describe("embedding provider selection", () => {
+  it("follows the available key", async () => {
+    const { config } = await import("@/lib/config");
+    const saved = { ...process.env };
+    process.env.EMBEDDING_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "";
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "g";
+    process.env.EMBEDDING_MODEL = "text-embedding-3-small";
+    expect(config.ai.embeddingProvider).toBe("google");
+    expect(config.ai.embeddingModel).toBe("gemini-embedding-001");
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "";
+    expect(config.ai.embeddingProvider).toBe("local");
+    expect(config.ai.embeddingModel).toBe("local-hash-v1");
+    process.env.OPENAI_API_KEY = "o";
+    expect(config.ai.embeddingModel).toBe("text-embedding-3-small");
+    Object.assign(process.env, saved);
+  });
+});

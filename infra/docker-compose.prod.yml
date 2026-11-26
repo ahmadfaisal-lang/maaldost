@@ -1,0 +1,61 @@
+# Production overrides: HTTPS via Caddy, public URLs, nothing but Caddy exposed to the internet.
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml --env-file .env up -d
+# Needs in .env: APP_DOMAIN, CHATWOOT_DOMAIN, N8N_DOMAIN, ACME_EMAIL (see docs/DEPLOY.md).
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
+      CHATWOOT_DOMAIN: ${CHATWOOT_DOMAIN:?set CHATWOOT_DOMAIN}
+      N8N_DOMAIN: ${N8N_DOMAIN:?set N8N_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, chatwoot, n8n]
+
+  # internal services: bind only to localhost (reach them with an SSH tunnel)
+  postgres:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+  redis:
+    ports: !override
+      - "127.0.0.1:6379:6379"
+  waha:
+    ports: !override
+      - "127.0.0.1:3002:3000"
+  web:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      APP_URL: https://${APP_DOMAIN}
+      CHATWOOT_PUBLIC_URL: https://${CHATWOOT_DOMAIN}
+      AUTH_TRUST_HOST: "true"
+  chatwoot:
+    ports: !override
+      - "127.0.0.1:3001:3000"
+    environment:
+      FRONTEND_URL: https://${CHATWOOT_DOMAIN}
+      FORCE_SSL: "false" # TLS ends at Caddy
+  chatwoot-sidekiq:
+    environment:
+      FRONTEND_URL: https://${CHATWOOT_DOMAIN}
+  n8n:
+    ports: !override
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_HOST: ${N8N_DOMAIN}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://${N8N_DOMAIN}/
+      N8N_SECURE_COOKIE: "true"
+      N8N_PROXY_HOPS: "1"
+
+volumes:
+  caddy_data:
+  caddy_config:
