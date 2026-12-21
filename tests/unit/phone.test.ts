@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPhoneLocal, fromWhatsAppChatId, normalizePhone, toWhatsAppChatId, waMeLink } from "@/lib/phone";
+import { formatPhoneLocal, fromWhatsAppChatId, normalizePhone, toWhatsAppChatId, waMeLink } from "@shared/phone";
 
 describe("normalizePhone", () => {
   it.each([
@@ -41,7 +41,7 @@ describe("WhatsApp chat ids", () => {
 
 describe("embedding provider selection", () => {
   it("follows the available key", async () => {
-    const { config } = await import("@/lib/config");
+    const { config } = await import("../../server/lib/config");
     const saved = { ...process.env };
     process.env.EMBEDDING_PROVIDER = "openai";
     process.env.OPENAI_API_KEY = "";

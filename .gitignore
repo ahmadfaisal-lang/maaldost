@@ -16,3 +16,9 @@ storage-data/
 infra/.env
 n8n/credentials.generated.json
 evals/results/
+
+# build output (pnpm build)
+dist/
+client/dist/
+# unrelated local archive
+class4-starter.zip

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectHardRule, isAffirmative, isStopMessage } from "@/lib/rules";
+import { detectHardRule, isAffirmative, isStopMessage } from "@shared/rules";
 
 describe("STOP / opt-out", () => {
   it.each(["STOP", "stop", "Band karo", "band kar do", "message mat bhejo", "بند کرو", "stop please"])("%s opts out", (t) => {

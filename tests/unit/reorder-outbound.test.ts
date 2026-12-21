@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { reorderEstimate } from "@/lib/reorder";
-import { capRemaining, countsTowardCap, isAllowedKind, randomGapSeconds, stripLinksForFirstContact } from "@/lib/outbound-core";
-import { isOpenNow, nextDeliveryDate, nextOpening } from "@/lib/hours";
+import { reorderEstimate } from "@shared/reorder";
+import { capRemaining, countsTowardCap, isAllowedKind, randomGapSeconds, stripLinksForFirstContact } from "@shared/outbound-core";
+import { isOpenNow, nextDeliveryDate, nextOpening } from "@shared/hours";
 
 const DAY = 86_400_000;
 const now = new Date("2026-03-10T06:00:00Z"); // 11:00 PKT, Tuesday

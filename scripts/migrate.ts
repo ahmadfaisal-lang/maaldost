@@ -1,12 +1,14 @@
+/** MongoDB has no migrations: this creates/syncs the collections' indexes (unique keys back the dedupe logic). */
 import "./load-env";
-import { runMigrations } from "../src/db/migrate";
+import { connectDb, disconnectDb } from "../server/db/connect";
 
-runMigrations()
-  .then(() => {
-    console.log("✓ migrations applied");
+connectDb()
+  .then(async () => {
+    console.log("✓ MongoDB indexes in sync");
+    await disconnectDb();
     process.exit(0);
   })
   .catch((err) => {
-    console.error("✗ migration failed:", err);
+    console.error("✗ index sync failed:", err);
     process.exit(1);
   });

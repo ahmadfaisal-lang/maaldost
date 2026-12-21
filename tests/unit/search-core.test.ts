@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { boostScore, expandWithGlossary, filterMatches, reciprocalRankFusion } from "@/lib/search-core";
-import { normalizeText } from "@/lib/text";
-import { GLOSSARY } from "@/db/seed/glossary";
+import { boostScore, expandWithGlossary, filterMatches, reciprocalRankFusion } from "@shared/search-core";
+import { normalizeText } from "@shared/text";
+import { GLOSSARY } from "../../server/db/seed/glossary";
 
 describe("normalizeText", () => {
   it("lowercases, strips emojis and unifies spellings", () => {
@@ -59,7 +59,7 @@ describe("filter boosting", () => {
 
 describe("isHowToQuery", () => {
   it("detects how/why questions", async () => {
-    const { isHowToQuery } = await import("@/lib/search-core");
+    const { isHowToQuery } = await import("@shared/search-core");
     expect(isHowToQuery("wanda kaise rakhein")).toBe(true);
     expect(isHowToQuery("how to store feed")).toBe(true);
     expect(isHowToQuery("binola khal ka rate")).toBe(false);

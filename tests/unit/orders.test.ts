@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canCancel, canTransition, computeTotals, creditCheck, parsePaymentMethod } from "@/lib/orders";
-import { matchPaymentToOrder, type MatchableOrder } from "@/lib/payment-match";
+import { canCancel, canTransition, computeTotals, creditCheck, parsePaymentMethod } from "@shared/orders";
+import { matchPaymentToOrder, type MatchableOrder } from "@shared/payment-match";
 
 describe("computeTotals", () => {
   it("sums lines and delivery fee", () => {

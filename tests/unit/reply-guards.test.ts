@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replyHasFeedAmount, replyViolatesHealthRule, isStartMessage } from "@/lib/rules";
+import { replyHasFeedAmount, replyViolatesHealthRule, isStartMessage } from "@shared/rules";
 
 describe("reply guards", () => {
   it("blocks medicine language", () => {

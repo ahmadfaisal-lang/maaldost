@@ -1,113 +1,158 @@
 /**
- * API tests (plan Section 11). The auth tests need nothing; the order tests need the local Postgres
- * (docker compose up -d postgres + pnpm db:migrate + pnpm seed) and are skipped when it is not reachable.
+ * API tests (plan Section 11), run against the Express app with supertest.
+ * The auth tests need nothing; the rest need a reachable MongoDB (docker compose up -d mongo) and use a
+ * separate `maaldost_test` database that is seeded fresh and dropped afterwards. Skipped without Mongo.
  */
-import { NextRequest } from "next/server";
+import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/server/workflows", () => ({ notifyWorkflow: vi.fn(async () => true), recordRun: vi.fn(async () => ({})), listRuns: vi.fn(async () => []) }));
+vi.mock("../../server/services/workflows", () => ({ notifyWorkflow: vi.fn(async () => true), recordRun: vi.fn(async () => ({})), listRuns: vi.fn(async () => []) }));
 
-const req = (url: string, init: { method?: string; body?: unknown; key?: string | null } = {}) =>
-  new NextRequest(`http://test.local${url}`, {
-    method: init.method ?? "POST",
-    headers: { "content-type": "application/json", ...(init.key === null ? {} : { "x-internal-key": init.key ?? "test-internal-key" }) },
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
-const route = <P extends Record<string, string>>(params: P) => ({ params: Promise.resolve(params) });
+const { createApp } = await import("../../server/app");
+const app = createApp({ clientDir: null });
+const KEY = "test-internal-key";
 
 describe("agent API auth", () => {
   it("rejects a missing x-internal-key", async () => {
-    const { POST } = await import("../../app/api/agent/search/route");
-    const res = await POST(req("/api/agent/search", { body: { query: "wanda" }, key: null }), route({}));
+    const res = await request(app).post("/api/agent/search").send({ query: "wanda" });
     expect(res.status).toBe(401);
   });
   it("rejects a wrong x-internal-key", async () => {
-    const { POST } = await import("../../app/api/agent/ration/route");
-    const res = await POST(req("/api/agent/ration", { body: { species: "buffalo", count: 1 }, key: "wrong" }), route({}));
+    const res = await request(app).post("/api/agent/ration").set("x-internal-key", "wrong").send({ species: "buffalo", count: 1 });
     expect(res.status).toBe(401);
   });
   it("rejects workflow endpoints without the key", async () => {
-    const { POST } = await import("../../app/api/workflows/outbound/record/route");
-    const res = await POST(req("/api/workflows/outbound/record", { body: {}, key: null }), route({}));
+    const res = await request(app).post("/api/workflows/outbound/record").send({});
     expect(res.status).toBe(401);
+  });
+  it("rejects dashboard endpoints without a session", async () => {
+    expect((await request(app).get("/api/orders")).status).toBe(401);
+    expect((await request(app).get("/api/views/dashboard")).status).toBe(401);
+  });
+  it("answers the liveness probe", async () => {
+    const res = await request(app).get("/api/health?live=1");
+    expect(res.body).toEqual({ ok: true });
   });
 });
 
-async function dbReachable() {
-  if (!process.env.DATABASE_URL) return false;
+function testUri() {
+  const base = process.env.MONGODB_URI || "mongodb://localhost:27017/maaldost";
+  const u = new URL(base);
+  u.pathname = "/maaldost_test";
+  return u.toString();
+}
+
+async function mongoReachable() {
+  const mongoose = (await import("mongoose")).default;
   try {
-    const { getSql } = await import("@/db");
-    await getSql()`select 1 from dealers limit 1`;
+    const c = await mongoose.createConnection(testUri(), { serverSelectionTimeoutMS: 1500 }).asPromise();
+    await c.close();
     return true;
   } catch {
     return false;
   }
 }
-const hasDb = await dbReachable();
+const hasDb = await mongoReachable();
 
-describe.skipIf(!hasDb)("orders and scoping (needs local Postgres + seed)", () => {
+describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () => {
   let dealerId: string;
   let farmerId: string;
   let productId: string;
   let areaId: string;
+  let cookie: string;
 
   beforeAll(async () => {
-    const { db } = await import("@/db");
-    const { areas, products } = await import("@/db/schema");
-    const { eq } = await import("drizzle-orm");
-    const { getDefaultDealerId } = await import("@/server/dealers");
-    const { createFarmer } = await import("@/server/farmers");
-    dealerId = (await getDefaultDealerId())!;
+    process.env.MONGODB_URI = testUri();
+    const { connectDb } = await import("../../server/db/connect");
+    await connectDb();
+    const mongoose = (await import("mongoose")).default;
+    await mongoose.connection.dropDatabase();
+    const { ensureIndexes } = await import("../../server/db/connect");
+    await ensureIndexes(); // re-create indexes on the fresh database
+    const { seed } = await import("../../server/db/seed");
+    dealerId = (await seed({ reset: true, log: () => {} })).dealerId;
+    const { createFarmer } = await import("../../server/services/farmers");
+    const { ProductModel, AreaModel } = await import("../../server/db/models");
     farmerId = (await createFarmer(dealerId, { phone: `+9239811${String(Date.now()).slice(-5)}`, name: "API test farmer" })).id;
-    productId = (await db.select().from(products).where(eq(products.dealerId, dealerId)).limit(1))[0].id;
-    areaId = (await db.select().from(areas).where(eq(areas.dealerId, dealerId)).limit(1))[0].id;
-  });
+    productId = (await ProductModel.findOne({ dealerId }).lean())!._id;
+    areaId = (await AreaModel.findOne({ dealerId }).lean())!._id;
+    const login = await request(app).post("/api/auth/login").send({ email: "owner@demo.local", password: process.env.SEED_PASSWORD || "demo1234" });
+    expect(login.status).toBe(200);
+    cookie = String(login.headers["set-cookie"]).split(";")[0];
+  }, 60_000);
 
   afterAll(async () => {
-    const { db, getSql } = await import("@/db");
-    const { farmers } = await import("@/db/schema");
-    const { eq } = await import("drizzle-orm");
-    if (farmerId) await db.delete(farmers).where(eq(farmers.id, farmerId));
-    await getSql().end();
+    const mongoose = (await import("mongoose")).default;
+    await mongoose.connection.dropDatabase().catch(() => {});
+    const { disconnectDb } = await import("../../server/db/connect");
+    await disconnectDb();
   });
 
   it("scopes farmers by dealer", async () => {
-    const { getFarmer } = await import("@/server/farmers");
+    const { getFarmer } = await import("../../server/services/farmers");
     expect(await getFarmer(dealerId, farmerId)).not.toBeNull();
     expect(await getFarmer("00000000-0000-4000-8000-000000000000", farmerId)).toBeNull();
   });
 
+  it("signs in and serves dashboard views", async () => {
+    const me = await request(app).get("/api/auth/me").set("Cookie", cookie);
+    expect(me.body.user.role).toBe("owner");
+    const dash = await request(app).get("/api/views/dashboard").set("Cookie", cookie);
+    expect(dash.status).toBe(200);
+    expect(dash.body.latest.length).toBeGreaterThan(0);
+    expect(dash.body.latest[0]).toHaveProperty("farmerName");
+  });
+
+  it("signs out a session whose user was removed", async () => {
+    const { UserModel } = await import("../../server/db/models");
+    const bcrypt = (await import("bcryptjs")).default;
+    const email = `gone-${Date.now()}@demo.local`;
+    await UserModel.create({ dealerId, name: "Temp", email, role: "staff", passwordHash: await bcrypt.hash("temp-pass-1", 4) });
+    const login = await request(app).post("/api/auth/login").send({ email, password: "temp-pass-1" });
+    const temp = String(login.headers["set-cookie"]).split(";")[0];
+    expect((await request(app).get("/api/auth/me").set("Cookie", temp)).status).toBe(200);
+    await UserModel.deleteOne({ email });
+    expect((await request(app).get("/api/auth/me").set("Cookie", temp)).status).toBe(401);
+    expect((await request(app).get("/api/views/layout").set("Cookie", temp)).status).toBe(401);
+  });
+
+  it("finds products with hybrid search", async () => {
+    const res = await request(app).post("/api/agent/search").set("x-internal-key", KEY).send({ query: "doodh barhane wali wanda" });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).toMatch(/Milk Booster/);
+  });
+
   it("confirms only a draft, and only after a clear yes", async () => {
-    const { createOrUpdateDraft } = await import("@/server/orders");
-    const { POST } = await import("../../app/api/agent/orders/[id]/confirm/route");
-    const draft = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 2 }], areaId, paymentMethod: "cash", address: "test" });
-    expect(draft.readyToConfirm).toBe(true);
-    expect(draft.say).toContain("Confirm karein");
+    const draft = await request(app)
+      .post("/api/agent/orders/draft")
+      .set("x-internal-key", KEY)
+      .send({ farmerId, items: [{ productId, qtyBags: 2 }], areaId, paymentMethod: "cash", address: "test" });
+    expect(draft.status).toBe(200);
+    expect(draft.body.readyToConfirm).toBe(true);
+    expect(draft.body.say).toContain("Confirm karein");
+    const id = draft.body.orderId;
 
-    const no = await POST(req(`/api/agent/orders/${draft.orderId}/confirm`, { body: { confirmedText: "nahi abhi nahi" } }), route({ id: draft.orderId }));
+    const no = await request(app).post(`/api/agent/orders/${id}/confirm`).set("x-internal-key", KEY).send({ confirmedText: "nahi abhi nahi" });
     expect(no.status).toBe(409);
-
-    const yes = await POST(req(`/api/agent/orders/${draft.orderId}/confirm`, { body: { confirmedText: "haan ji" } }), route({ id: draft.orderId }));
+    const yes = await request(app).post(`/api/agent/orders/${id}/confirm`).set("x-internal-key", KEY).send({ confirmedText: "haan ji" });
     expect(yes.status).toBe(200);
-    expect((await yes.json()).code).toBe(draft.code);
-
-    const again = await POST(req(`/api/agent/orders/${draft.orderId}/confirm`, { body: { confirmedText: "haan" } }), route({ id: draft.orderId }));
+    expect(yes.body.code).toBe(draft.body.code);
+    const again = await request(app).post(`/api/agent/orders/${id}/confirm`).set("x-internal-key", KEY).send({ confirmedText: "haan" });
     expect(again.status).toBe(409);
   });
 
   it("blocks cancel after dispatch", async () => {
-    const { createOrUpdateDraft, confirmOrder, changeOrderStatus } = await import("@/server/orders");
-    const { POST } = await import("../../app/api/agent/orders/[id]/cancel/route");
+    const { createOrUpdateDraft, confirmOrder, changeOrderStatus } = await import("../../server/services/orders");
     const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
     await confirmOrder(dealerId, d.orderId, { confirmedText: "haan" });
     await changeOrderStatus(dealerId, d.orderId, "dispatched");
-    const res = await POST(req(`/api/agent/orders/${d.orderId}/cancel`, { body: {} }), route({ id: d.orderId }));
+    const res = await request(app).post(`/api/agent/orders/${d.orderId}/cancel`).set("x-internal-key", KEY).send({});
     expect(res.status).toBe(409);
   });
 
   it("debits the ledger on confirm and credits it on cancel", async () => {
-    const { createOrUpdateDraft, confirmOrder, cancelOrder } = await import("@/server/orders");
-    const { farmerBalance } = await import("@/server/ledger");
+    const { createOrUpdateDraft, confirmOrder, cancelOrder } = await import("../../server/services/orders");
+    const { farmerBalance } = await import("../../server/services/ledger");
     const before = await farmerBalance(dealerId, farmerId);
     const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
     await confirmOrder(dealerId, d.orderId, { confirmedText: "ji" });
@@ -116,13 +161,41 @@ describe.skipIf(!hasDb)("orders and scoping (needs local Postgres + seed)", () =
     expect(await farmerBalance(dealerId, farmerId)).toBe(before);
   });
 
+  it("confirms a draft only once under concurrent requests", async () => {
+    const { createOrUpdateDraft, confirmOrder } = await import("../../server/services/orders");
+    const { LedgerEntryModel } = await import("../../server/db/models");
+    const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => confirmOrder(dealerId, d.orderId, { confirmedText: "haan" })));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await LedgerEntryModel.countDocuments({ orderId: d.orderId, type: "debit" })).toBe(1);
+  });
+
+  it("dedupes the same Chatwoot message delivered twice", async () => {
+    const { claimMessage } = await import("../../server/services/agent");
+    const row = { dealerId, chatwootMessageId: `test-${Date.now()}`, chatwootConversationId: 1 };
+    const results = await Promise.all([claimMessage(row), claimMessage(row), claimMessage(row)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
   it("enforces the outbound opt-in", async () => {
-    const { recordOutbound } = await import("@/server/outbound");
+    const { recordOutbound } = await import("../../server/services/outbound");
     const r = await recordOutbound(dealerId, { farmerId, kind: "price_update" });
     expect(r).toMatchObject({ ok: false, reason: "not_opted_in", status: 403 });
-    const { updateFarmer } = await import("@/server/farmers");
+    const { updateFarmer } = await import("../../server/services/farmers");
     await updateFarmer(dealerId, farmerId, { optInPriceUpdates: true });
     // opted in, but never messaged the shop -> still refused (no unsolicited first contact)
     expect(await recordOutbound(dealerId, { farmerId, kind: "price_update" })).toMatchObject({ ok: false, reason: "never_messaged" });
+  });
+
+  it("never exceeds the daily outbound cap under concurrency", async () => {
+    const { recordOutbound } = await import("../../server/services/outbound");
+    const { DealerModel, FarmerModel } = await import("../../server/db/models");
+    const { clearDealerCache } = await import("../../server/services/dealers");
+    await DealerModel.updateOne({ _id: dealerId }, { $set: { "settings.outboundDailyLimit": 3 } });
+    clearDealerCache();
+    await FarmerModel.updateOne({ _id: farmerId }, { $set: { optInPriceUpdates: true, lastConversationId: 99 } });
+    const results = await Promise.all(Array.from({ length: 10 }, () => recordOutbound(dealerId, { farmerId, kind: "price_update" })));
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.filter((r) => !r.ok && r.reason === "cap_reached")).toHaveLength(7);
   });
 });

@@ -30,7 +30,7 @@ WAHA_IMAGE=devlikeapro/waha:latest      # amd64 VPS
 ```bash
 alias dc='docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml --env-file .env'
 dc up -d --build
-pnpm install && pnpm db:migrate && pnpm seed       # host scripts reach Postgres on 127.0.0.1:5432
+pnpm install && pnpm db:sync && pnpm seed          # host scripts reach MongoDB on 127.0.0.1:27018
 bash scripts/bootstrap-chatwoot.sh && pnpm setup:chatwoot
 dc up -d web n8n && pnpm setup:waha && bash scripts/import-n8n.sh
 ```
@@ -40,15 +40,16 @@ Scan the WhatsApp QR at `https://app.example.com/settings/whatsapp`. The WAHA da
 
 ## 5. Backups (cron)
 ```bash
-# /etc/cron.d/maaldost : nightly Postgres dump (all three DBs) + WAHA session volume, keep 14 days
-0 2 * * * root cd /home/ubuntu/maaldost && docker compose -f infra/docker-compose.yml exec -T postgres pg_dumpall -U postgres | gzip > /var/backups/maaldost-db-$(date +\%F).sql.gz
+# /etc/cron.d/maaldost : nightly MongoDB dump (app data) + Postgres dump (Chatwoot, n8n) + WAHA session volume, keep 14 days
+0 2 * * * root cd /home/ubuntu/maaldost && docker compose -f infra/docker-compose.yml exec -T mongo mongodump --archive --gzip --db maaldost > /var/backups/maaldost-mongo-$(date +\%F).archive.gz
+5 2 * * * root cd /home/ubuntu/maaldost && docker compose -f infra/docker-compose.yml exec -T postgres pg_dumpall -U postgres | gzip > /var/backups/maaldost-db-$(date +\%F).sql.gz
 15 2 * * * root docker run --rm -v maaldost_waha_sessions:/s -v /var/backups:/b alpine tar czf /b/maaldost-waha-$(date +\%F).tgz -C /s .
 30 2 * * * root find /var/backups -name 'maaldost-*' -mtime +14 -delete
 ```
-Restore: `gunzip -c dump.sql.gz | docker compose exec -T postgres psql -U postgres`; untar the WAHA archive into the `maaldost_waha_sessions` volume while WAHA is stopped (keeps the WhatsApp link, no re-scan). Copy backups off the server (e.g. `rclone` to cloud storage).
+Restore: `docker compose exec -T mongo mongorestore --archive --gzip --drop < maaldost-mongo-….archive.gz` for the app, `gunzip -c dump.sql.gz | docker compose exec -T postgres psql -U postgres` for Chatwoot/n8n; untar the WAHA archive into the `maaldost_waha_sessions` volume while WAHA is stopped (keeps the WhatsApp link, no re-scan). Copy backups off the server (e.g. `rclone` to cloud storage).
 
 ## 6. Updating
-`git pull && dc up -d --build web && bash scripts/import-n8n.sh` (the web container migrates the DB on start). Pin `CHATWOOT_VERSION` / `N8N_VERSION` in `.env` once you are happy with a version.
+`git pull && dc up -d --build web && bash scripts/import-n8n.sh` (the web container creates MongoDB indexes on start). Pin `CHATWOOT_VERSION` / `N8N_VERSION` in `.env` once you are happy with a version.
 
 ## Optional: web app on Vercel
-Possible (`pnpm build` works), but n8n must reach the app over HTTPS (`MAALDOST_API_URL=https://…`), and the app must reach Postgres, Chatwoot and WAHA over the internet. Keeping everything on one VPS is simpler and keeps WAHA private.
+Possible (it is a plain Node/Express app; `pnpm build && pnpm start`, with MongoDB Atlas as `MONGODB_URI`), but n8n must reach the app over HTTPS (`MAALDOST_API_URL=https://…`), and the app must reach MongoDB, Chatwoot and WAHA over the internet. Keeping everything on one VPS is simpler and keeps WAHA private.

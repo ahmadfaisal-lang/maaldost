@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkDocument } from "@/lib/chunk";
+import { chunkDocument } from "@shared/chunk";
 
 describe("chunkDocument", () => {
   it("splits by headings and labels chunks", () => {

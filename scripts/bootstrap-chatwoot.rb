@@ -27,6 +27,17 @@ rescue StandardError => e
   warn "could not set ENABLE_ACCOUNT_SIGNUP: #{e.message}"
 end
 
+# the agent-bot webhook (n8n) gets 30 s instead of Chatwoot's default 5 s: on a timeout Chatwoot opens the
+# conversation for humans and the bot goes silent, which happened when n8n was busy or had just restarted
+begin
+  cfg = InstallationConfig.find_or_initialize_by(name: 'WEBHOOK_TIMEOUT')
+  cfg.value = 30
+  cfg.save!
+  GlobalConfig.clear_cache if GlobalConfig.respond_to?(:clear_cache)
+rescue StandardError => e
+  warn "could not set WEBHOOK_TIMEOUT: #{e.message}"
+end
+
 token = user.access_token || user.create_access_token
 puts "CHATWOOT_ACCOUNT_ID=#{account.id}"
 puts "CHATWOOT_API_TOKEN=#{token.token}"

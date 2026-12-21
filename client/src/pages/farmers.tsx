@@ -1,0 +1,126 @@
+import { useSearchParams } from "react-router";
+import { Form, GetForm } from "@/components/form";
+import { Link } from "@/components/link";
+import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, PageHeader, SampleBadge, Select, Table, Td, Th } from "@/components/ui";
+import { saveFarmer } from "@/lib/actions";
+import { Loaded, useView } from "@/lib/data";
+import { useTitle } from "@/lib/title";
+import type { Area, Farmer } from "@/lib/types";
+import { ago, money } from "@shared/format";
+import { formatPhoneLocal } from "@shared/phone";
+
+type Row = Farmer & { areaName: string | null; herdCount: number; balance: number };
+
+export default function FarmersPage() {
+  useTitle("Farmers");
+  const [sp] = useSearchParams();
+  const view = useView<{ areas: Area[]; farmers: Row[] }>("farmers");
+  return (
+    <Loaded view={view}>
+      {({ areas: areaList, farmers: list }) => (
+        <>
+          <PageHeader title="Farmers" description="Everyone who has messaged on WhatsApp or been added by staff." />
+          <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+            <Card>
+              <CardBody className="border-b border-line">
+                <GetForm className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto_auto]">
+                  <Input name="q" placeholder="Search name, phone, village" defaultValue={sp.get("q") ?? ""} />
+                  <Select name="area" defaultValue={sp.get("area") ?? ""}>
+                    <option value="">All areas</option>
+                    {areaList.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select name="optIn" defaultValue={sp.get("optIn") ?? ""}>
+                    <option value="">Any opt-in</option>
+                    <option value="reminders">Reminders on</option>
+                    <option value="price">Price updates on</option>
+                    <option value="none">No opt-in</option>
+                  </Select>
+                  <Select name="balance" defaultValue={sp.get("balance") ?? ""}>
+                    <option value="">Any balance</option>
+                    <option value="owing">Owing</option>
+                    <option value="clear">Clear</option>
+                  </Select>
+                  <Button type="submit" variant="secondary">
+                    Filter
+                  </Button>
+                </GetForm>
+              </CardBody>
+              {list.length === 0 ? (
+                <Empty title="No farmers match" />
+              ) : (
+                <Table>
+                  <thead>
+                    <tr>
+                      <Th>Farmer</Th>
+                      <Th>Area</Th>
+                      <Th>Herd</Th>
+                      <Th>Balance</Th>
+                      <Th>Opt-ins</Th>
+                      <Th>Last message</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((f) => (
+                      <tr key={f.id} className="hover:bg-paper/50">
+                        <Td>
+                          <Link href={`/farmers/${f.id}`} className="font-medium text-brand hover:underline">
+                            {f.name ?? "(no name)"}
+                          </Link>{" "}
+                          {f.isSample && <SampleBadge />}
+                          <div className="text-xs text-ink-400">{formatPhoneLocal(f.phone)}</div>
+                        </Td>
+                        <Td>{f.areaName ?? f.village ?? "-"}</Td>
+                        <Td className="tabular">{f.herdCount || "-"}</Td>
+                        <Td className="tabular">{f.balance > 0 ? <span className="font-medium text-red-800">{money(f.balance)}</span> : money(f.balance)}</Td>
+                        <Td className="space-x-1">
+                          {f.optedOutAt ? <Badge tone="red">STOP</Badge> : null}
+                          {f.optInReminders && <Badge tone="green">reminders</Badge>}
+                          {f.optInPriceUpdates && <Badge tone="blue">prices</Badge>}
+                        </Td>
+                        <Td className="text-ink-600">{ago(f.lastMessageAt)}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )}
+            </Card>
+            <Card className="self-start">
+              <CardHeader title="Add farmer" />
+              <CardBody>
+                <Form action={saveFarmer} className="space-y-3">
+                  <Field label="WhatsApp number">
+                    <Input name="phone" required placeholder="0300 1234567" />
+                  </Field>
+                  <Field label="Name">
+                    <Input name="name" />
+                  </Field>
+                  <Field label="Village">
+                    <Input name="village" />
+                  </Field>
+                  <Field label="Area">
+                    <Select name="areaId">
+                      <option value="">-</option>
+                      {areaList.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Credit limit (Rs)">
+                    <Input name="creditLimit" type="number" min={0} defaultValue={0} />
+                  </Field>
+                  <Button type="submit">Add farmer</Button>
+                </Form>
+              </CardBody>
+            </Card>
+          </div>
+        </>
+      )}
+    </Loaded>
+  );
+}

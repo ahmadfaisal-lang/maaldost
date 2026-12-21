@@ -5,7 +5,7 @@
 | # | Show | Say |
 |---|---|---|
 | 1 | **Dashboard** (`/dashboard`): KPIs, latest orders, green "WhatsApp connected" badge. **Products** with SAMPLE badges; **Ration rules** with the SAMPLE warning. | "The dealer manages the catalog; the bot only uses these numbers." |
-| 2 | **Search tester**: `doodh barhane wali wanda` → Milk Booster first; show the expanded query, filters and RRF ranks. Then the Urdu-script example. | **Semantic search**: pgvector + keyword, glossary for farmer words. |
+| 2 | **Search tester**: `doodh barhane wali wanda` → Milk Booster first; show the expanded query, filters and RRF ranks. Then the Urdu-script example. | **Semantic search**: vector + keyword, glossary for farmer words. |
 | 3 | **Phone:** voice note "meri 5 bhainsein 8 litre doodh deti hain, kitni wanda chahiye?" → reply with 4.7 kg each, 23.5 kg/day, bags and monthly cost + SAMPLE note. In Chatwoot show the "🎙️ Transcript" private note. | **Chatbot + voice**: amounts come from the calculator tool, not the LLM. |
 | 4 | **Phone:** "10 bori bhej do, Chak 12, JazzCash" → summary + "Confirm karein? (haan / nahi)" → "haan" → order code + tracking link. Refresh **Orders**: it is there. The staff phone gets the order alert with a map link. | **Workflow automation**: order-confirmed workflow. |
 | 5 | **Phone:** send a JazzCash/Easypaisa screenshot → "Rs … ki payment mili, order MD-… se match hui". **Payments** page: proof image + AI-read amount → *Verify* → the farmer gets a thank-you. | Vision + human verification. |

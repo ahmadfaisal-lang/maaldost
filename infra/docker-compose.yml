@@ -1,6 +1,7 @@
-# MaalDost local stack: Postgres(pgvector) + Redis + Chatwoot + WAHA + n8n + web.
+# MaalDost local stack: MongoDB (app data) + Express/React web, with Chatwoot + WAHA + n8n.
+# Postgres + Redis stay because Chatwoot and n8n need them (they are not part of the MERN app).
 # Start from the repo root with:  docker compose up -d
-# Containers reach each other by service name (http://chatwoot:3000, http://waha:3000, http://n8n:5678, http://web:3000).
+# Containers reach each other by service name (http://chatwoot:3000, http://waha:3000, http://n8n:5678, http://web:3000, mongodb://mongo:27017).
 name: maaldost
 
 x-chatwoot-env: &chatwoot-env
@@ -27,6 +28,25 @@ x-chatwoot-env: &chatwoot-env
   TZ: ${TZ:-Asia/Karachi}
 
 services:
+  # MERN: the web app's own database
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Karachi}
+    volumes:
+      - mongodata:/data/db
+    ports:
+      # 27018 on the host so it never clashes with a locally installed mongod on 27017
+      - "127.0.0.1:${MONGO_PORT:-27018}:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # Chatwoot and n8n store their data here
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
@@ -40,7 +60,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d maaldost && pg_isready -U postgres -d n8n"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chatwoot && pg_isready -U postgres -d n8n"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -200,10 +220,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
-      HOSTNAME: 0.0.0.0
-      AUTO_MIGRATE: "true"
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/maaldost
-      REDIS_URL: redis://redis:6379/2
+      MONGODB_URI: mongodb://mongo:27017/maaldost
       CHATWOOT_URL: http://chatwoot:3000
       WAHA_URL: http://waha:3000
       N8N_URL: http://n8n:5678
@@ -214,7 +231,7 @@ services:
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:
-      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health?live=1 >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -223,6 +240,7 @@ services:
       start_period: 20s
 
 volumes:
+  mongodata:
   pgdata:
   redisdata:
   chatwoot_storage:

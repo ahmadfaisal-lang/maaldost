@@ -1,10 +1,10 @@
+import reactHooks from "eslint-plugin-react-hooks";
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import globals from "globals";
+import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  ...tseslint.configs.recommended,
   {
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
@@ -12,9 +12,21 @@ export default defineConfig([
     },
   },
   {
+    // Express API, scripts, tests
+    files: ["server/**", "scripts/**", "tests/**", "evals/**", "shared/**", "*.ts", "*.mjs"],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    // React client
+    files: ["client/**/*.{ts,tsx}"],
+    languageOptions: { globals: globals.browser },
+    plugins: { "react-hooks": reactHooks },
+    rules: { ...reactHooks.configs.recommended.rules },
+  },
+  {
     // setup/eval scripts read untyped JSON from Chatwoot, WAHA and n8n
     files: ["scripts/**"],
     rules: { "@typescript-eslint/no-explicit-any": "off" },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "playwright-report/**", "test-results/**", "src/db/migrations/**"]),
+  globalIgnores(["dist/**", "client/dist/**", "playwright-report/**", "test-results/**", "n8n/**", "storage-data/**"]),
 ]);

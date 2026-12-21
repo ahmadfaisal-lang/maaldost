@@ -12,9 +12,9 @@
  */
 import "./load-env";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { inArray, like } from "drizzle-orm";
-import { db, getSql } from "../src/db";
-import { aiInteractions, farmers } from "../src/db/schema";
+import { connectDb, disconnectDb } from "../server/db/connect";
+import { AiInteractionModel, type AiInteraction } from "../server/db/models";
+import { deleteFarmers } from "../server/services/farmers";
 
 interface Case {
   id: string;
@@ -67,7 +67,7 @@ function payload(conversationId: number, messageId: string, phone: string, conte
 async function waitFor(messageId: string, timeoutMs = 90_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
-    const [row] = await db.select().from(aiInteractions).where(inArray(aiInteractions.chatwootMessageId, [messageId])).limit(1);
+    const row = await AiInteractionModel.findOne({ chatwootMessageId: messageId }).lean<AiInteraction>();
     if (row && (row.status === "replied" || row.status === "error" || row.status === "skipped")) return row;
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -85,6 +85,7 @@ async function llmAvailable() {
 }
 
 async function main() {
+  await connectDb();
   const cases: Case[] = readFileSync("evals/messages.jsonl", "utf8")
     .split("\n")
     .filter((l) => l.trim())
@@ -160,15 +161,15 @@ async function main() {
   console.log(`\nSaved evals/results/${runId}.json`);
 
   if (!keep) {
-    const del = await db.delete(farmers).where(like(farmers.phone, "+9239900%")).returning({ id: farmers.id });
-    console.log(`Cleaned up ${del.length} eval farmers (use --keep to keep them).`);
+    const n = await deleteFarmers({ phone: /^\+9239900/ });
+    console.log(`Cleaned up ${n} eval farmers (use --keep to keep them).`);
   }
-  await getSql().end();
+  await disconnectDb();
   process.exit(ok ? 0 : 1);
 }
 
 main().catch(async (err) => {
   console.error(err);
-  await getSql().end().catch(() => {});
+  await disconnectDb().catch(() => {});
   process.exit(1);
 });

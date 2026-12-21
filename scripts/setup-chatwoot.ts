@@ -4,7 +4,6 @@
  * Writes CHATWOOT_INBOX_ID, CHATWOOT_INBOX_IDENTIFIER and CHATWOOT_BOT_TOKEN into .env and links the dealer row.
  */
 import "./load-env";
-import { eq } from "drizzle-orm";
 import { setEnvValues } from "./env-file";
 
 const URL_ = (process.env.CHATWOOT_URL || "http://localhost:3001").replace(/\/$/, "");
@@ -79,12 +78,13 @@ async function main() {
   // 5. .env + dealer row
   setEnvValues({ CHATWOOT_INBOX_ID: inbox.id, CHATWOOT_INBOX_IDENTIFIER: identifier, ...(botToken ? { CHATWOOT_BOT_TOKEN: botToken } : {}) });
   try {
-    const { db, getSql } = await import("../src/db");
-    const { dealers } = await import("../src/db/schema");
-    const { getDefaultDealerId } = await import("../src/server/dealers");
+    const { connectDb, disconnectDb } = await import("../server/db/connect");
+    const { DealerModel } = await import("../server/db/models");
+    const { getDefaultDealerId } = await import("../server/services/dealers");
+    await connectDb();
     const dealerId = await getDefaultDealerId();
-    if (dealerId) await db.update(dealers).set({ chatwootInboxId: inbox.id, chatwootAccountId: ACCOUNT }).where(eq(dealers.id, dealerId));
-    await getSql().end();
+    if (dealerId) await DealerModel.updateOne({ _id: dealerId }, { $set: { chatwootInboxId: inbox.id, chatwootAccountId: ACCOUNT } });
+    await disconnectDb();
   } catch (err) {
     console.warn("(could not link dealer row: run pnpm seed first)", (err as Error).message);
   }

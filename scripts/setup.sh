@@ -33,8 +33,8 @@ if [ ! -f .env ]; then
 fi
 # keep host-side URLs consistent with the chosen ports
 WEB_PORT=$(get WEB_PORT); WEB_PORT=${WEB_PORT:-3000}
-PGP=$(get POSTGRES_PORT); PGP=${PGP:-5432}
-set_env DATABASE_URL "postgres://postgres:$(get POSTGRES_PASSWORD)@localhost:${PGP}/maaldost"
+MGP=$(get MONGO_PORT); MGP=${MGP:-27018}
+set_env MONGODB_URI "mongodb://localhost:${MGP}/maaldost"
 set_env APP_URL "http://localhost:${WEB_PORT}"
 set_env CHATWOOT_URL "http://localhost:$(get CHATWOOT_PORT | sed 's/^$/3001/')"
 set_env WAHA_URL "http://localhost:$(get WAHA_PORT | sed 's/^$/3002/')"
@@ -54,11 +54,11 @@ wait_healthy() {
   done
   echo "  ✗ $1 did not become healthy (docker compose logs $1)"; return 1
 }
-for s in postgres redis chatwoot waha n8n web; do wait_healthy "$s"; done
+for s in mongo postgres redis chatwoot waha n8n web; do wait_healthy "$s"; done
 
 # 4. database
-say "Migrating and seeding the database (SAMPLE data)"
-pnpm -s db:migrate
+say "Seeding MongoDB (SAMPLE data)"
+pnpm -s db:sync
 pnpm -s seed
 
 # 5. Chatwoot

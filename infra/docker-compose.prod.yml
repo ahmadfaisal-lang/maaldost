@@ -21,6 +21,9 @@ services:
     depends_on: [web, chatwoot, n8n]
 
   # internal services: bind only to localhost (reach them with an SSH tunnel)
+  mongo:
+    ports: !override
+      - "127.0.0.1:27018:27017"
   postgres:
     ports: !override
       - "127.0.0.1:5432:5432"
@@ -36,7 +39,6 @@ services:
     environment:
       APP_URL: https://${APP_DOMAIN}
       CHATWOOT_PUBLIC_URL: https://${CHATWOOT_DOMAIN}
-      AUTH_TRUST_HOST: "true"
   chatwoot:
     ports: !override
       - "127.0.0.1:3001:3000"

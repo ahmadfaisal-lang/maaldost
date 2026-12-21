@@ -78,3 +78,16 @@ Every place where the build plan was unspecified, or where the running software 
 45. **Eval without a key:** `pnpm eval` runs the rule-based cases (health, human, STOP) and marks LLM cases SKIP when no LLM key is configured; eval farmers (`+9239900…`) are deleted afterwards unless `--keep`.
 46. **Playwright** locates `<select>`s by `name`: a wrapping `<label>` puts the selected option's text into the select's accessible name.
 47. **Bot failure path:** if n8n is down, Chatwoot itself opens the conversation for humans (built-in agent-bot failure handling), which matches the graceful-degradation rule.
+
+## MERN rewrite (December 2026)
+
+The owner asked for a MERN stack. The app was rewritten from Next.js + Postgres/pgvector + Drizzle to MongoDB + Express + React + Node with the same features and the same API. Items 6, 8, 12, 25–26 and 43 above describe the old stack.
+
+48. **Same API, so n8n is unchanged.** Every `/api/agent/*`, `/api/workflows/*` and dashboard REST path, header and response shape stayed the same; the n8n workflows, Chatwoot agent bot and WAHA wiring needed no change.
+49. **MongoDB in Docker on host port 27018** (`MONGO_PORT`), so it never clashes with a locally installed mongod on 27017. Postgres stays only for Chatwoot and n8n (`init.sql` no longer creates a `maaldost` database).
+50. **Vector search in the app.** Local MongoDB has no vector index (Atlas Vector Search is cloud-only), so cosine similarity is computed in the API over the dealer's embeddings. A dealer has hundreds of items, so this is fast; trigram/prefix ranking replaces `pg_trgm`/`tsvector`, and RRF is unchanged.
+51. **No transactions needed.** Order confirm/cancel, payment verify and message dedupe use single atomic updates guarded on the current state or unique indexes; the outbound daily cap is an atomic per-day counter. The API tests run these under concurrency (one confirm wins, cap never exceeded, duplicate deliveries ignored).
+52. **Order items are embedded** in the order document (they are always read and written with their order).
+53. **Auth:** Auth.js was replaced with a signed httpOnly JWT cookie plus a per-request user lookup (removed users and role changes apply immediately). Login keeps the 10-failures-per-15-minutes throttle.
+54. **One process in production.** esbuild bundles the API to `dist/server.mjs`, Vite builds the client to `client/dist`, and Express serves both. In development `pnpm dev` runs Express (tsx watch, `API_PORT`) and Vite (`WEB_PORT`, proxying `/api`).
+55. **Dashboard pages are lazy-loaded**, so Recharts loads only on the Analytics page.

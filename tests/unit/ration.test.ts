@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateRation, kgPerAnimal, SAMPLE_NOTE, type RationRuleInput } from "@/lib/ration";
+import { calculateRation, kgPerAnimal, SAMPLE_NOTE, type RationRuleInput } from "@shared/ration";
 
 const rules: RationRuleInput[] = [
   { species: "buffalo", stage: "milking", baseKgPerDay: 1.5, kgPerLitreMilk: 0.4, maxKgPerDay: 8, recommendedProductId: "p1", isSample: true },

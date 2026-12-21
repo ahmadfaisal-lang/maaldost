@@ -320,7 +320,7 @@ function agentWorkflow() {
       desc: "Create or update the farmer's order draft and get the summary with total and delivery date. Show its 'say' text and ask for confirmation. 'missing' lists what to ask for.",
       method: "POST",
       url: "/api/agent/orders/draft",
-      body: `={{ JSON.stringify({ farmerId: ${P}.farmerId, conversationId: ${P}.conversationId, items: $fromAI('items', 'JSON array like [{"productName":"Milk Booster Wanda 20% (sample)","qtyBags":10}] using exact product names from search or list results', 'json'), areaName: $fromAI('areaName', 'delivery area name or empty', 'string', ''), address: $fromAI('address', 'address or landmark or empty', 'string', ''), paymentMethod: $fromAI('paymentMethod', 'cash, jazzcash, easypaisa, bank, credit, or empty', 'string', '') }) }}`,
+      body: `={{ JSON.stringify({ farmerId: ${P}.farmerId, conversationId: ${P}.orderConversationId ?? null, items: $fromAI('items', 'JSON array like [{"productName":"Milk Booster Wanda 20% (sample)","qtyBags":10}] using exact product names from search or list results', 'json'), areaName: $fromAI('areaName', 'delivery area name or empty', 'string', ''), address: $fromAI('address', 'address or landmark or empty', 'string', ''), paymentMethod: $fromAI('paymentMethod', 'cash, jazzcash, easypaisa, bank, credit, or empty', 'string', '') }) }}`,
     },
     {
       name: "confirm_order",

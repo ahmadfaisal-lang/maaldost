@@ -5,11 +5,11 @@ flowchart LR
   F[Farmer WhatsApp] <--> W[WAHA\nWhatsApp HTTP API]
   W <-- built-in Chatwoot app --> C[Chatwoot\nAPI inbox 'WhatsApp (WAHA)']
   C -- Agent Bot webhook\nmessage_created --> N[n8n\nmaaldost-agent]
-  N -- POST /api/agent/inbound --> A[MaalDost web\nNext.js API]
+  N -- POST /api/agent/inbound --> A[MaalDost web\nExpress API + React]
   N -- AI Agent tools\n/api/agent/* --> A
   N -- POST /api/agent/reply --> A
   A -- bot token: reply, notes,\nlabels, status --> C
-  A <--> P[(Postgres + pgvector)]
+  A <--> P[(MongoDB)]
   S[Staff / vet] <--> C
   O[Dealer owner] <--> A
   A -- event webhooks --> N2[n8n event workflows]
@@ -46,8 +46,8 @@ flowchart LR
 
 The farmer id, conversation id and message id are taken from the Preprocess node, never from the LLM.
 
-## Semantic search (`src/server/search.ts`)
-normalize (Roman Urdu spelling variants, emojis) → glossary expansion (+ filters animal/purpose/category) → LLM rewrite to English + Urdu phrases (cached 24 h) → pgvector cosine (HNSW) over products, guide chunks, FAQs (top 20 each, same embedding model only) → keyword search (`tsvector` on chunks/FAQs, `pg_trgm` + text match on products) → Reciprocal Rank Fusion `1/(60+rank)` → product filter boost ×(1+0.25·matches), how-to boost for guide/FAQ → top N. Every query is logged (`search_logs`) for the "no results" analytics.
+## Semantic search (`server/services/search.ts`)
+normalize (Roman Urdu spelling variants, emojis) → glossary expansion (+ filters animal/purpose/category) → LLM rewrite to English + Urdu phrases (cached 24 h) → cosine similarity computed in the API over the dealer's products, guide chunks and FAQs (embeddings stored on the documents; top 20 each, same embedding model only) → keyword search (word-overlap and trigram/prefix ranking from `shared/text-rank.ts`) → Reciprocal Rank Fusion `1/(60+rank)` → product filter boost ×(1+0.25·matches), how-to boost for guide/FAQ → top N. Every query is logged (`search_logs`) for the "no results" analytics.
 
 ## Workflows (n8n)
 | Workflow | Trigger | Flow |
@@ -62,12 +62,12 @@ normalize (Roman Urdu spelling variants, emojis) → glossary expansion (+ filte
 | human-reply-timer | every 10 min | stale handoffs → ping staff (WhatsApp + Chatwoot note), after-hours notice to the farmer once |
 | daily-owner-summary | daily 20:00 | orders, bags, revenue, pending payments, AI vs human chats, top questions, low stock → owner's WhatsApp |
 
-Every workflow writes start/end rows to `workflow_runs` (dashboard: Settings → Workflow runs). Message texts are built by the API from `src/lib/templates.ts`.
+Every workflow writes start/end rows to `workflow_runs` (dashboard: Settings → Workflow runs). Message texts are built by the API from `shared/templates.ts`.
 
 ## Data model
-24 tables (Drizzle, `src/db/schema.ts`): dealers, users, products (+ price_history), knowledge_docs, knowledge_chunks, faqs, glossary, ration_rules, areas, farmers, herds, orders, order_items, payments, ledger_entries, reminders, broadcasts, broadcast_recipients, outbound_log, ai_interactions, handoffs, workflow_runs, search_logs. Every dealer-owned row has `dealer_id` and every query filters by it. Indexes: HNSW (`vector_cosine_ops`) on all embeddings, GIN on chunk `tsv`, trigram GIN on product names, unique `(dealer_id, phone)` on farmers, unique `chatwoot_message_id`.
+MongoDB collections (Mongoose, `server/db/models.ts`): dealers, users, products, price_history, knowledge_docs, knowledge_chunks, faqs, glossary, ration_rules, areas, farmers, herds, orders (line items embedded as `items`), payments, ledger_entries, reminders, broadcasts, broadcast_recipients, outbound_log, outbound_days, ai_interactions, handoffs, workflow_runs, search_logs, counters. Ids are UUID strings. Every dealer-owned document has `dealerId` and every query filters by it. Unique indexes back the safety rules: `(dealerId, phone)` on farmers, `chatwootMessageId` (message dedupe), one recipient per broadcast and farmer. Concurrency without transactions: confirm/cancel/verify are single `findOneAndUpdate` calls guarded on the current status, the daily outbound cap is an atomic counter per dealer and day (`outbound_days`), order codes come from `counters`.
 
 Ledger: confirmed order = debit, verified payment = credit, balance = what the farmer owes.
 
 ## Web app
-Next.js App Router. Server components read through `src/server/*`; mutations are server actions (`app/(dashboard)/actions.ts`) that call the same services as the REST API (`app/api/*`, session-auth and role-checked). Auth.js credentials, roles owner/staff/rider. The container migrates the database on start (`instrumentation.ts`).
+MERN. **Express 5** (`server/app.ts`) serves the JSON API under `/api` and, in production, the built **React** SPA (`client/dist`, with a fallback to `index.html` for client routes). Each dashboard page loads one view (`GET /api/views/<page>`); forms call the REST API (`server/routes/dashboard.ts`, session-auth and role-checked) through `client/src/lib/actions.ts`, then every mounted view refetches. Sign-in sets a signed httpOnly JWT cookie (14 days); each request also checks the user still exists, so removed users are signed out at once. Roles owner/staff/rider. Indexes are created on start (`ensureIndexes`), so a fresh MongoDB needs no migration step.
