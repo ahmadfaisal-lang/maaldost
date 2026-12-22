@@ -2,6 +2,7 @@ import { useParams } from "react-router";
 import { Form } from "@/components/form";
 import { Link } from "@/components/link";
 import { StatusBadge } from "@/components/order-status";
+import { ReminderSwitch, SendReminder } from "@/components/send-reminder";
 import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, LinkButton, PageHeader, Select, Table, Td, Textarea, Th } from "@/components/ui";
 import { addLedgerEntryAction, recordPaymentAction, saveFarmer, saveHerdLine } from "@/lib/actions";
 import { Loaded, useApi } from "@/lib/data";
@@ -197,7 +198,7 @@ export default function FarmerPage() {
                       <Input name="creditLimit" type="number" min={0} defaultValue={f.creditLimit} />
                     </Field>
                     <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="optInReminders" defaultChecked={f.optInReminders} /> Reorder & credit reminders
+                      <input key={String(f.optInReminders)} type="checkbox" name="optInReminders" defaultChecked={f.optInReminders} /> Reorder & credit reminders
                     </label>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="checkbox" name="optInPriceUpdates" defaultChecked={f.optInPriceUpdates} /> Price updates
@@ -210,6 +211,20 @@ export default function FarmerPage() {
                   </Form>
                 </CardBody>
               </Card>
+              {user.role !== "rider" && (
+                <Card>
+                  <CardHeader
+                    title="Reminders"
+                    description="Turn on only if the farmer agreed."
+                    actions={!f.optedOutAt && <ReminderSwitch farmerId={f.id} name={f.name ?? formatPhoneLocal(f.phone)} on={f.optInReminders} />}
+                  />
+                  <CardBody>
+                    <SendReminder
+                      farmer={{ id: f.id, name: f.name, phone: f.phone, balance: profile.balance, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId }}
+                    />
+                  </CardBody>
+                </Card>
+              )}
               <Card>
                 <CardHeader title="Credit ledger" description={`Balance ${money(profile.balance)} · limit ${money(f.creditLimit)}`} />
                 <ul className="max-h-72 divide-y divide-line overflow-y-auto text-sm">

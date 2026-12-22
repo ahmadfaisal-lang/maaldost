@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import { Form, GetForm } from "@/components/form";
 import { Link } from "@/components/link";
+import { ReminderSwitch } from "@/components/send-reminder";
 import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, PageHeader, SampleBadge, Select, Table, Td, Th } from "@/components/ui";
 import { saveFarmer } from "@/lib/actions";
 import { Loaded, useView } from "@/lib/data";
@@ -59,7 +60,7 @@ export default function FarmersPage() {
                       <Th>Area</Th>
                       <Th>Herd</Th>
                       <Th>Balance</Th>
-                      <Th>Opt-ins</Th>
+                      <Th>Reminders</Th>
                       <Th>Last message</Th>
                     </tr>
                   </thead>
@@ -77,8 +78,7 @@ export default function FarmersPage() {
                         <Td className="tabular">{f.herdCount || "-"}</Td>
                         <Td className="tabular">{f.balance > 0 ? <span className="font-medium text-red-800">{money(f.balance)}</span> : money(f.balance)}</Td>
                         <Td className="space-x-1">
-                          {f.optedOutAt ? <Badge tone="red">STOP</Badge> : null}
-                          {f.optInReminders && <Badge tone="green">reminders</Badge>}
+                          {f.optedOutAt ? <Badge tone="red">STOP</Badge> : <ReminderSwitch farmerId={f.id} name={f.name ?? formatPhoneLocal(f.phone)} on={f.optInReminders} />}
                           {f.optInPriceUpdates && <Badge tone="blue">prices</Badge>}
                         </Td>
                         <Td className="text-ink-600">{ago(f.lastMessageAt)}</Td>

@@ -35,9 +35,10 @@ import { embeddingCoverage } from "../services/embeddings";
 import { farmerProfile, getFarmer, listFarmers } from "../services/farmers";
 import { serviceHealth } from "../services/health";
 import { docChunks, listDocs, listFaqs, listGlossary } from "../services/knowledge";
-import { ledgerFor, ledgerSummaryByFarmer } from "../services/ledger";
+import { balancesByFarmer, ledgerFor, ledgerSummaryByFarmer } from "../services/ledger";
 import { getOrderWithItems, listOrders, recentOrders, trackUrl } from "../services/orders";
 import { outboundStatus } from "../services/outbound";
+import { ordersAwaitingPayment } from "../services/payments";
 import { getProduct, listProducts, productPriceHistory } from "../services/products";
 import { calculateForFarmer, calculateForHerd, loadRationInputs, rationRulesAreSample } from "../services/ration";
 import { listRuns } from "../services/workflows";
@@ -167,7 +168,7 @@ viewsRouter.get(
     const openOrders = farmerIds.length
       ? await OrderModel.find({ dealerId: ctx.dealerId, farmerId: { $in: farmerIds }, status: { $in: ["confirmed", "dispatched", "delivered"] } }, { items: 0 }).lean<Order[]>()
       : [];
-    return { claimed, done, openOrders };
+    return { claimed, awaiting: await ordersAwaitingPayment(ctx.dealerId), done, openOrders };
   }),
 );
 
@@ -232,7 +233,16 @@ viewsRouter.get(
     const list = await ReminderModel.find({ dealerId: ctx.dealerId }).sort({ createdAt: -1 }).limit(200).lean<Reminder[]>();
     const farmers = await FarmerModel.find({ _id: { $in: [...new Set(list.map((r) => r.farmerId))] } }, { name: 1, phone: 1 }).lean();
     const fBy = new Map(farmers.map((f) => [f._id, f]));
-    return { rows: list.map((r) => ({ r, name: fBy.get(r.farmerId)?.name ?? null, phone: fBy.get(r.farmerId)?.phone ?? null })), cap: await outboundStatus(ctx.dealerId) };
+    // everyone who has written to the shop, latest first; the page turns reminders on or off for each
+    const [writers, balances] = await Promise.all([
+      FarmerModel.find({ dealerId: ctx.dealerId, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean<Farmer[]>(),
+      balancesByFarmer(ctx.dealerId),
+    ]);
+    return {
+      rows: list.map((r) => ({ r, name: fBy.get(r.farmerId)?.name ?? null, phone: fBy.get(r.farmerId)?.phone ?? null })),
+      cap: await outboundStatus(ctx.dealerId),
+      farmers: writers.map((f) => ({ id: f.id, name: f.name, phone: f.phone, balance: balances.get(f.id) ?? 0, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId })),
+    };
   }),
 );
 

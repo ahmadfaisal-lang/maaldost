@@ -170,7 +170,7 @@ export async function farmerProfile(dealerId: string, farmerId: string) {
       paymentStatus: o.paymentStatus,
       deliveryDate: o.deliveryDate,
       items: o.items.map(orderLine),
-      trackUrl: `${config.appUrl}/track/${o.publicToken}`,
+      trackUrl: config.appUrlIsPublic ? `${config.appUrl}/track/${o.publicToken}` : null,
     })),
     balance,
     creditLimit: f.creditLimit,

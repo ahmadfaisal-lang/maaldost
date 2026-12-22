@@ -35,7 +35,8 @@ fi
 WEB_PORT=$(get WEB_PORT); WEB_PORT=${WEB_PORT:-3000}
 MGP=$(get MONGO_PORT); MGP=${MGP:-27018}
 set_env MONGODB_URI "mongodb://localhost:${MGP}/maaldost"
-set_env APP_URL "http://localhost:${WEB_PORT}"
+# a public APP_URL (tracking links in WhatsApp use it) is kept; only an empty or localhost one follows the port
+case "$(get APP_URL)" in ""|http://localhost*|http://127.0.0.1*) set_env APP_URL "http://localhost:${WEB_PORT}" ;; esac
 set_env CHATWOOT_URL "http://localhost:$(get CHATWOOT_PORT | sed 's/^$/3001/')"
 set_env WAHA_URL "http://localhost:$(get WAHA_PORT | sed 's/^$/3002/')"
 set_env N8N_URL "http://localhost:$(get N8N_PORT | sed 's/^$/5678/')"

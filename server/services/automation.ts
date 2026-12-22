@@ -25,8 +25,11 @@ import {
 } from "../db/models";
 import { chatwoot } from "../lib/chatwoot";
 import { config } from "../lib/config";
+import { waha } from "../lib/waha";
+import { HttpError } from "../routes/http";
 import { getDealer } from "./dealers";
 import { balancesByFarmer } from "./ledger";
+import { recordOutbound } from "./outbound";
 import { calculateForHerd, farmerHerd } from "./ration";
 
 const DAY = 86_400_000;
@@ -117,6 +120,62 @@ export async function creditDue(dealerId: string, now = new Date()) {
     due.push({ reminderId, farmerId: f.id, name: f.name, phone: f.phone, conversationId: f.lastConversationId, balance, text });
   }
   return { due };
+}
+
+// ---------------------------------------------------------------- sent by staff
+const REFUSED = {
+  not_opted_in: "This farmer has not agreed to reminders. Ask them first, then tick the reminders box in their profile.",
+  opted_out: "This farmer wrote STOP, so reminders are off for them.",
+  never_messaged: "This farmer has never messaged the shop on WhatsApp, so a reminder cannot be sent.",
+  cap_reached: "The daily message limit is reached. Try again tomorrow.",
+  farmer_not_found: "Farmer not found",
+} as const;
+
+/** The reorder text with the days left when we can work them out, a general one otherwise. */
+async function reorderText(dealerId: string, f: Farmer, dealer: string) {
+  const since = new Date(Date.now() - REORDER_LOOKBACK_DAYS * DAY);
+  const o = await OrderModel.findOne({ dealerId, farmerId: f.id, status: "delivered", deliveredAt: { $gte: since } }).sort({ deliveredAt: -1 }).lean<Order>();
+  const herd = o ? await farmerHerd(f.id) : [];
+  if (o && herd.length) {
+    const { daysLeft } = reorderEstimate({
+      lastDeliveredAt: o.deliveredAt!,
+      deliveredKg: o.items.reduce((s, i) => s + i.qtyBags * i.bagKg, 0),
+      dailyUseKg: (await calculateForHerd(dealerId, herd)).totalKgPerDay,
+      now: new Date(),
+      optedIn: true,
+    });
+    if (daysLeft !== null) return templates.reorder({ name: f.name, bags: o.items.reduce((s, i) => s + i.qtyBags, 0), daysLeft, dealer });
+  }
+  return templates.reorderGeneral({ name: f.name, dealer });
+}
+
+/**
+ * One reminder now, from the dashboard. Same gate as the automatic ones (opt-in, STOP, messaged before, daily cap);
+ * the "is it due" check and the 5/7-day wait are left to the person who presses the button.
+ */
+export async function sendReminderNow(dealerId: string, farmerId: string, type: "reorder" | "credit") {
+  const f = await FarmerModel.findOne({ _id: farmerId, dealerId }).lean<Farmer>();
+  if (!f) throw new HttpError(404, REFUSED.farmer_not_found);
+  const dealer = (await getDealer(dealerId)).name;
+  let text: string;
+  if (type === "credit") {
+    const balance = (await balancesByFarmer(dealerId)).get(f.id) ?? 0;
+    if (balance <= 0) throw new HttpError(409, "This farmer owes nothing, so there is no credit to remind about.");
+    text = templates.credit({ name: f.name, balance, dealer });
+  } else {
+    text = await reorderText(dealerId, f, dealer);
+  }
+  // Chatwoot accepts a message even while WhatsApp is disconnected, which would show as sent
+  if (!config.dryRun && (await waha.sessionStatus()).status !== "WORKING") {
+    throw new HttpError(503, "WhatsApp is not connected. Connect it under Settings > WhatsApp, then try again.");
+  }
+  const gate = await recordOutbound(dealerId, { farmerId: f.id, kind: type, text });
+  if (!gate.ok) throw new HttpError(gate.status, REFUSED[gate.reason]);
+  const sentText = gate.text ?? text;
+  const reminderId = await queueReminder(dealerId, f.id, type, sentText, { by: "staff" });
+  const r = await deliverToFarmer(dealerId, { farmerId: f.id, kind: type, refId: reminderId, text: sentText });
+  if (!r.ok) throw new HttpError(502, `The reminder could not be sent: ${r.error ?? "unknown error"}`);
+  return { ok: true, reminderId, text: sentText };
 }
 
 // ---------------------------------------------------------------- delivery to a farmer

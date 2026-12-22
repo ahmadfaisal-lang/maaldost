@@ -7,12 +7,15 @@ const hi = (name?: string | null) => (name ? `${name} sahib` : "Janab");
 export const templates = {
   reorder: (p: { name?: string | null; bags: number; daysLeft: number; dealer: string }) =>
     `Assalam o alaikum ${hi(p.name)}! ${p.dealer} se: aapki ${p.bags} bori ~${Math.max(0, Math.round(p.daysLeft))} din mein khatam ho jayengi.\nDobara order ke liye 'haan' likhein. Band karne ke liye STOP likhein.`,
+  /** staff send it by hand and we cannot work out how long the feed lasts (no herd or no delivered order) */
+  reorderGeneral: (p: { name?: string | null; dealer: string }) =>
+    `Assalam o alaikum ${hi(p.name)}! ${p.dealer} se: agar wanda khatam hone wala hai to abhi order kar dein.\nDobara order ke liye 'haan' likhein. Band karne ke liye STOP likhein.`,
   credit: (p: { name?: string | null; balance: number; dealer: string }) =>
     `Assalam o alaikum ${hi(p.name)}. ${p.dealer} ki taraf se yaad-dehani: aapka baqaya ${rs(p.balance)} hai.\nSuhulat se ada kar dein, JazzCash/Easypaisa ki screenshot yahan bhej sakte hain. STOP likhein to reminder band.`,
   priceUpdate: (p: { name?: string | null; text: string; dealer: string }) =>
     `${p.dealer} rate update: ${p.text}\nOrder ke liye bori ki tadaad likhein. STOP likhein to updates band.`,
-  orderConfirmed: (p: { code: string; total: number; deliveryDate?: string | null; trackUrl?: string }) =>
-    `Shukriya! Aapka order ${p.code} confirm ho gaya. Total ${rs(p.total)}.${p.deliveryDate ? `\nDelivery: ${formatDateUr(p.deliveryDate)}.` : ""}${p.trackUrl ? `\nTrack: ${p.trackUrl}` : ""}`,
+  orderConfirmed: (p: { code: string; total: number; deliveryDate?: string | null; trackUrl?: string | null }) =>
+    `Shukriya! Aapka order ${p.code} confirm ho gaya. Total ${rs(p.total)}.${p.deliveryDate ? `\nDelivery: ${formatDateUr(p.deliveryDate)}.` : ""}${p.trackUrl ? `\nTrack: ${p.trackUrl}` : "\nOrder ka haal jaanne ke liye yahin likhein: mera order kahan hai?"}`,
   orderDispatched: (p: { code: string; rider?: string | null; riderPhone?: string | null }) =>
     `Aapka order ${p.code} rawana ho gaya hai.${p.rider ? ` Rider: ${p.rider}${p.riderPhone ? ` (${p.riderPhone})` : ""}.` : ""}`,
   orderDelivered: (p: { code: string }) => `Aapka order ${p.code} deliver ho gaya. Shukriya! Koi masla ho to yahan likhein.`,

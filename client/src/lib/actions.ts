@@ -211,6 +211,18 @@ export const setOrderStatus = action(async (f) => {
   return { msg: `Order marked ${to}` };
 });
 
+// ---------------------------------------------------------------- reminders
+export const sendReminderAction = action(async (f) => {
+  await api("/api/reminders", { method: "POST", body: { farmerId: str(f, "farmerId"), type: str(f, "type") } });
+  return { msg: "Reminder sent on WhatsApp" };
+});
+
+export const setRemindersAction = action(async (f) => {
+  const on = str(f, "on") === "1";
+  await api(`/api/farmers/${str(f, "farmerId")}`, { method: "PATCH", body: { optInReminders: on } });
+  return { msg: `Reminders turned ${on ? "on" : "off"} for ${str(f, "name")}` };
+});
+
 // ---------------------------------------------------------------- payments & ledger
 export const verifyPaymentAction = action(async (f) => {
   await api(`/api/payments/${str(f, "id")}/verify`, { method: "POST", body: { amount: num(f, "amount"), orderId: orNull(str(f, "orderId")) } });
@@ -223,7 +235,9 @@ export const rejectPaymentAction = action(async (f) => {
 });
 
 export const recordPaymentAction = action(async (f) => {
-  await api("/api/payments", { method: "POST", body: { farmerId: str(f, "farmerId"), amount: num(f, "amount"), orderId: orNull(str(f, "orderId")), method: str(f, "method") || "cash" } });
+  const proof = f.get("proof");
+  if (proof instanceof File && proof.size > 0) await api("/api/payments", { method: "POST", form: f });
+  else await api("/api/payments", { method: "POST", body: { farmerId: str(f, "farmerId"), amount: num(f, "amount"), orderId: orNull(str(f, "orderId")), method: str(f, "method") || "cash" } });
   return { msg: "Payment recorded" };
 });
 
@@ -291,6 +305,6 @@ export const removeUser = action(async (f) => {
 });
 
 export const startWhatsAppSession = action(async () => {
-  await api("/api/whatsapp/start", { method: "POST" });
-  return { msg: "Session start requested" };
+  const r = await api<{ message?: string }>("/api/whatsapp/start", { method: "POST" });
+  return { msg: r.message ?? "Session start requested" };
 });

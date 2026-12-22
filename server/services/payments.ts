@@ -8,6 +8,38 @@ import { HttpError } from "../routes/http";
 import { refreshPaymentStatus } from "./orders";
 import { notifyWorkflow } from "./workflows";
 
+/** Placed orders that still need money, newest first. A screenshot waiting for a check counts as received. */
+export async function ordersAwaitingPayment(dealerId: string) {
+  const list = await OrderModel.find({ dealerId, status: { $in: ["confirmed", "dispatched", "delivered"] }, paymentStatus: { $ne: "paid" } })
+    .sort({ confirmedAt: -1, createdAt: -1 })
+    .limit(200)
+    .lean<Order[]>();
+  const [farmers, sums] = await Promise.all([
+    FarmerModel.find({ _id: { $in: [...new Set(list.map((o) => o.farmerId))] } }, { name: 1, phone: 1 }).lean(),
+    PaymentModel.aggregate<{ _id: string; n: number }>([
+      { $match: { orderId: { $in: list.map((o) => o.id) }, status: { $in: ["verified", "claimed"] } } },
+      { $group: { _id: "$orderId", n: { $sum: "$amount" } } },
+    ]),
+  ]);
+  const farmerBy = new Map(farmers.map((f) => [f._id, f]));
+  const receivedBy = new Map(sums.map((s) => [s._id, s.n]));
+  return list
+    .map((o) => ({
+      id: o.id,
+      code: o.code,
+      farmerId: o.farmerId,
+      farmerName: farmerBy.get(o.farmerId)?.name ?? null,
+      farmerPhone: farmerBy.get(o.farmerId)?.phone ?? null,
+      items: o.items.map((i) => `${i.qtyBags} × ${i.productName}`).join(", "),
+      total: o.total,
+      due: o.total - (receivedBy.get(o.id) ?? 0),
+      paymentMethod: o.paymentMethod,
+      status: o.status,
+      confirmedAt: o.confirmedAt ?? o.createdAt,
+    }))
+    .filter((o) => o.due > 0);
+}
+
 export async function openOrdersForMatching(dealerId: string, farmerId: string) {
   const list = await OrderModel.find({ dealerId, farmerId, status: { $in: ["confirmed", "dispatched", "delivered"] } })
     .sort({ createdAt: -1 })
@@ -118,8 +150,13 @@ export async function rejectPayment(dealerId: string, paymentId: string, userId:
   return { ok: true };
 }
 
-/** Staff records a cash payment directly (already verified). */
-export async function recordCashPayment(dealerId: string, userId: string, p: { farmerId: string; amount: number; orderId?: string | null; method?: PaymentMethod; note?: string }) {
+/** Staff records a payment directly (already verified), with the screenshot if there is one. */
+export async function recordCashPayment(dealerId: string, userId: string, p: { farmerId: string; amount: number; orderId?: string | null; method?: PaymentMethod; note?: string; proofUrl?: string | null }) {
+  if (p.orderId) {
+    const o = await OrderModel.findOne({ _id: p.orderId, dealerId, farmerId: p.farmerId }, { code: 1, status: 1 }).lean();
+    if (!o) throw new HttpError(404, "Order not found for this farmer");
+    if (o.status === "draft" || o.status === "cancelled") throw new HttpError(409, `Order ${o.code} is ${o.status}`);
+  }
   const pay = await PaymentModel.create({
     dealerId,
     farmerId: p.farmerId,
@@ -130,6 +167,7 @@ export async function recordCashPayment(dealerId: string, userId: string, p: { f
     verifiedBy: userId,
     verifiedAt: new Date(),
     paidAt: new Date(),
+    proofUrl: p.proofUrl ?? null,
   });
   await LedgerEntryModel.create({ dealerId, farmerId: p.farmerId, type: "credit", amount: p.amount, orderId: p.orderId ?? null, paymentId: pay.id, note: p.note ?? `Payment ${p.method ?? "cash"}`, createdBy: userId });
   if (p.orderId) await refreshPaymentStatus(p.orderId);

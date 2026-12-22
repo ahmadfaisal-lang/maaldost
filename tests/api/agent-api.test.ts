@@ -141,6 +141,40 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     expect(again.status).toBe(409);
   });
 
+  it("lists a confirmed order under payments until staff record the money, with the screenshot", async () => {
+    const { createOrUpdateDraft, confirmOrder } = await import("../../server/services/orders");
+    const { OrderModel } = await import("../../server/db/models");
+    const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "easypaisa", address: "test" });
+    const awaiting = async () => (await request(app).get("/api/views/payments").set("Cookie", cookie)).body.awaiting.find((o: { id: string }) => o.id === d.orderId);
+    expect(await awaiting()).toBeUndefined(); // a draft is not an order yet
+    const c = await confirmOrder(dealerId, d.orderId, { confirmedText: "haan" });
+    expect(c.say).not.toMatch(/localhost/);
+    expect(await awaiting()).toMatchObject({ code: d.code, due: d.total, paymentMethod: "easypaisa" });
+
+    const pay = (amount: number) => request(app).post("/api/payments").set("Cookie", cookie).field("farmerId", farmerId).field("orderId", d.orderId).field("method", "easypaisa").field("amount", amount);
+    expect((await pay(100).attach("proof", Buffer.from("<svg/>"), { filename: "x.svg", contentType: "image/svg+xml" })).status).toBe(400);
+    expect((await pay(100)).status).toBe(200);
+    expect(await awaiting()).toMatchObject({ due: d.total - 100 });
+    const png = Buffer.from("iVBORw0KGgo=", "base64");
+    const paid = await pay(d.total - 100).attach("proof", png, { filename: "proof.png", contentType: "image/png" });
+    expect(paid.status).toBe(200);
+    const file = await request(app).get(paid.body.proofUrl).set("Cookie", cookie);
+    expect(file.headers["content-type"]).toContain("image/png");
+    expect((await request(app).get(paid.body.proofUrl)).status).toBe(401); // staff only
+    expect(await awaiting()).toBeUndefined();
+    expect((await OrderModel.findById(d.orderId).lean())!.paymentStatus).toBe("paid");
+  });
+
+  it("refuses a payment for another farmer's order", async () => {
+    const { createOrUpdateDraft, confirmOrder } = await import("../../server/services/orders");
+    const { createFarmer } = await import("../../server/services/farmers");
+    const other = await createFarmer(dealerId, { phone: `+9239822${String(Date.now()).slice(-5)}`, name: "Other farmer" });
+    const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
+    await confirmOrder(dealerId, d.orderId, { confirmedText: "haan" });
+    const res = await request(app).post("/api/payments").set("Cookie", cookie).send({ farmerId: other.id, orderId: d.orderId, amount: 100 });
+    expect(res.status).toBe(404);
+  });
+
   it("blocks cancel after dispatch", async () => {
     const { createOrUpdateDraft, confirmOrder, changeOrderStatus } = await import("../../server/services/orders");
     const d = await createOrUpdateDraft(dealerId, { farmerId, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
@@ -185,6 +219,50 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     await updateFarmer(dealerId, farmerId, { optInPriceUpdates: true });
     // opted in, but never messaged the shop -> still refused (no unsolicited first contact)
     expect(await recordOutbound(dealerId, { farmerId, kind: "price_update" })).toMatchObject({ ok: false, reason: "never_messaged" });
+  });
+
+  it("sends a reminder from the dashboard only when the farmer may get one", async () => {
+    const { createFarmer, updateFarmer } = await import("../../server/services/farmers");
+    const { FarmerModel, HerdModel, LedgerEntryModel, OrderModel, OutboundDayModel, OutboundLogModel, ReminderModel } = await import("../../server/db/models");
+    const { createOrUpdateDraft, confirmOrder, changeOrderStatus } = await import("../../server/services/orders");
+    const id = (await createFarmer(dealerId, { phone: `+9239833${String(Date.now()).slice(-5)}`, name: "Reminder farmer" })).id;
+    const send = (type: string) => request(app).post("/api/reminders").set("Cookie", cookie).send({ farmerId: id, type });
+    const listed = async () => (await request(app).get("/api/views/reminders").set("Cookie", cookie)).body.farmers.find((f: { id: string }) => f.id === id);
+
+    expect((await request(app).post("/api/reminders").send({ farmerId: id, type: "reorder" })).status).toBe(401);
+    expect((await send("reorder")).status).toBe(403); // has not agreed
+    await updateFarmer(dealerId, id, { optInReminders: true });
+    expect((await send("reorder")).body.error).toMatch(/never messaged/);
+    expect(await listed()).toBeUndefined();
+    await FarmerModel.updateOne({ _id: id }, { $set: { lastMessageAt: new Date() } }); // wrote in a group only
+    expect(await listed()).toMatchObject({ on: true, stopped: false, hasChat: false });
+    await FarmerModel.updateOne({ _id: id }, { $set: { lastConversationId: 98 } });
+    expect(await listed()).toMatchObject({ on: true, hasChat: true });
+    expect((await send("credit")).status).toBe(409); // owes nothing
+    expect(await ReminderModel.countDocuments({ farmerId: id })).toBe(0); // refusals leave nothing in the list
+    expect(await OutboundLogModel.countDocuments({ farmerId: id })).toBe(0);
+
+    // no delivered order yet: the general text, without made-up numbers
+    const general = await send("reorder");
+    expect(general.status).toBe(200);
+    expect(general.body.text).toMatch(/khatam hone wala/);
+    expect(general.body.text).not.toMatch(/bori ~/);
+
+    // 5 bags delivered, 10 buffaloes at 8 kg (the cap) = 80 kg/day -> 200 kg last ~3 days
+    const d = await createOrUpdateDraft(dealerId, { farmerId: id, items: [{ productId, qtyBags: 5 }], areaId, paymentMethod: "cash", address: "test" });
+    await confirmOrder(dealerId, d.orderId, { confirmedText: "haan" });
+    await changeOrderStatus(dealerId, d.orderId, "dispatched");
+    await changeOrderStatus(dealerId, d.orderId, "delivered");
+    await HerdModel.create({ farmerId: id, species: "buffalo", stage: "milking", count: 10, avgMilkLitres: 20 });
+    const bagKg = (await OrderModel.findById(d.orderId).lean())!.items[0].bagKg;
+    expect((await send("reorder")).body.text).toContain(`5 bori ~${Math.round((5 * bagKg) / 80)} din`);
+    expect((await send("credit")).body.text).toContain("baqaya");
+    expect(await ReminderModel.countDocuments({ farmerId: id, status: "sent" })).toBe(3);
+
+    await FarmerModel.updateOne({ _id: id }, { $set: { optedOutAt: new Date() } }); // STOP wins over the opt-in
+    expect((await send("reorder")).status).toBe(403);
+    // give the day's slots back: the cap test below counts from zero
+    await Promise.all([OutboundLogModel.deleteMany({ farmerId: id }), OutboundDayModel.deleteMany({}), LedgerEntryModel.deleteMany({ farmerId: id })]);
   });
 
   it("never exceeds the daily outbound cap under concurrency", async () => {

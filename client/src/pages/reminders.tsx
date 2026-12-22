@@ -1,10 +1,12 @@
 import { Link } from "@/components/link";
 import { StatusBadge } from "@/components/order-status";
-import { Card, CardHeader, Empty, Notice, PageHeader, Stat, Table, Td, Th } from "@/components/ui";
+import { ReminderSwitch, SendReminder, type ReminderFarmer } from "@/components/send-reminder";
+import { Badge, Card, CardHeader, Empty, Notice, PageHeader, Stat, Table, Td, Th } from "@/components/ui";
 import { Loaded, useView } from "@/lib/data";
 import { useTitle } from "@/lib/title";
 import type { CapStatus } from "@/lib/types";
-import { dateTime } from "@shared/format";
+import { dateTime, money } from "@shared/format";
+import { formatPhoneLocal } from "@shared/phone";
 
 interface Row {
   r: { id: string; farmerId: string; type: string; text: string; status: string; createdAt: string; sentAt: string | null };
@@ -14,10 +16,10 @@ interface Row {
 
 export default function RemindersPage() {
   useTitle("Reminders");
-  const view = useView<{ rows: Row[]; cap: CapStatus }>("reminders");
+  const view = useView<{ rows: Row[]; cap: CapStatus; farmers: ReminderFarmer[] }>("reminders");
   return (
     <Loaded view={view}>
-      {({ rows, cap }) => (
+      {({ rows, cap, farmers }) => (
         <>
           <PageHeader
             title="Reminders"
@@ -30,12 +32,47 @@ export default function RemindersPage() {
             <Stat tone="wheat" label="Queued" value={rows.filter((r) => r.r.status === "queued").length} />
           </div>
           <Notice tone="blue" className="mb-5">
-            Messages only go to farmers who opted in and have messaged the shop before (WhatsApp ban-risk rules). Run the <b>reorder-reminders</b> workflow manually in n8n to test.
+            Messages only go to farmers who opted in and have messaged the shop before (WhatsApp ban-risk rules).
           </Notice>
+          <Card className="mb-6">
+            <CardHeader title="Send a reminder now" description="Turn reminders on for a farmer who agreed, then send. It goes to their WhatsApp at once and counts toward the daily cap." />
+            {farmers.length === 0 ? (
+              <Empty title="No farmers yet">Farmers show up here once they message the shop on WhatsApp.</Empty>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Farmer</Th>
+                    <Th>Reminders</Th>
+                    <Th>Send</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {farmers.map((f) => (
+                    <tr key={f.id}>
+                      <Td>
+                        <Link className="font-medium text-brand hover:underline" href={`/farmers/${f.id}`}>
+                          {f.name ?? formatPhoneLocal(f.phone)}
+                        </Link>
+                        <div className="text-xs text-ink-400">
+                          {formatPhoneLocal(f.phone)}
+                          {f.balance > 0 && ` · owes ${money(f.balance)}`}
+                        </div>
+                      </Td>
+                      <Td>{f.stopped ? <Badge tone="red">STOP</Badge> : <ReminderSwitch farmerId={f.id} name={f.name ?? formatPhoneLocal(f.phone)} on={f.on} />}</Td>
+                      <Td>
+                        <SendReminder farmer={f} />
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </Card>
           <Card>
             <CardHeader title="Queue & history" />
             {rows.length === 0 ? (
-              <Empty title="No reminders yet">They appear after the n8n workflows run.</Empty>
+              <Empty title="No reminders yet">They appear here once one is sent.</Empty>
             ) : (
               <Table>
                 <thead>

@@ -32,6 +32,27 @@ export function languageModel(kind: "chat" | "vision" | "transcribe" = "chat"): 
   return config.ai.provider === "openai" ? openai()(id) : google()(id);
 }
 
+const MEDIA_TIMEOUT_MS = 12_000; // per model; n8n waits 60 s for the whole message
+/** Fixed versions: they keep answering when the busier "-latest" models are overloaded. */
+const GOOGLE_MEDIA_BACKUPS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+
+/** Read a photo or voice note with the configured model; if it is overloaded or too slow, try the next one. */
+async function readMedia<T>(kind: "vision" | "transcribe", read: (model: LanguageModel, abortSignal: AbortSignal) => Promise<T>): Promise<T> {
+  const provider = config.ai.provider === "openai" ? openai() : google();
+  const ids = [kind === "vision" ? config.ai.visionModel : config.ai.transcribeModel, config.ai.llmModel];
+  if (config.ai.provider === "google") ids.push(...GOOGLE_MEDIA_BACKUPS);
+  let last: unknown;
+  for (const id of new Set(ids)) {
+    try {
+      return await read(provider(id), AbortSignal.timeout(MEDIA_TIMEOUT_MS));
+    } catch (err) {
+      last = err;
+      console.warn(`[ai] ${kind} with ${id} failed: ${(err as Error).message}`);
+    }
+  }
+  throw last;
+}
+
 function embeddingModel(): EmbeddingModel | null {
   const p = config.ai.embeddingProvider;
   if (p === "openai") return openai().embedding(config.ai.embeddingModel);
@@ -143,9 +164,9 @@ export async function transcribeAudio(
       const r = await transcribe({ model: openai().transcription(config.ai.transcribeModel), audio: data });
       return { text: r.text.trim(), language: r.language ?? "ur" };
     }
-    const model = languageModel("transcribe")!;
-    const { output } = await generateText({
+    const { output } = await readMedia("transcribe", (model, abortSignal) => generateText({
       model,
+      abortSignal,
       output: Output.object({
         schema: z.object({
           text: z.string().describe("verbatim transcript in the script the speaker would write (Roman Urdu for Urdu/Punjabi speech)"),
@@ -164,8 +185,8 @@ export async function transcribeAudio(
           ],
         },
       ],
-      maxRetries: 1,
-    } as Parameters<typeof generateText>[0]);
+      maxRetries: 0,
+    } as Parameters<typeof generateText>[0]));
     const o = output as { text: string; language: string };
     return { text: o.text.trim(), language: o.language };
   } catch (err) {
@@ -200,11 +221,11 @@ export const imageSchema = z.object({
 export type ImageReading = z.infer<typeof imageSchema>;
 
 export async function readImage(data: Uint8Array, mimeType: string): Promise<ImageReading | null> {
-  const model = languageModel("vision");
-  if (!model) return null;
+  if (!config.ai.llmAvailable) return null;
   try {
-    const { output } = await generateText({
+    const { output } = await readMedia("vision", (model, abortSignal) => generateText({
       model,
+      abortSignal,
       output: Output.object({ schema: imageSchema }),
       messages: [
         {
@@ -222,8 +243,8 @@ export async function readImage(data: Uint8Array, mimeType: string): Promise<Ima
           ],
         },
       ],
-      maxRetries: 1,
-    } as Parameters<typeof generateText>[0]);
+      maxRetries: 0,
+    } as Parameters<typeof generateText>[0]));
     return output as ImageReading;
   } catch (err) {
     console.error("[ai] image reading failed:", (err as Error).message);

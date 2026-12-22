@@ -1,6 +1,6 @@
 /** WAHA (WhatsApp HTTP API) client. Header X-Api-Key. Used for status/QR and staff alerts (and Plan B). */
 import { config } from "./config";
-import { httpJson } from "./http";
+import { httpJson, type HttpResult } from "./http";
 import { toWhatsAppChatId } from "@shared/phone";
 
 function headers(extra: Record<string, string> = {}) {
@@ -40,11 +40,22 @@ export const waha = {
     return r.ok && r.data?.data ? r.data : null;
   },
 
-  startSession(session = config.waha.session) {
-    return httpJson(`${config.waha.url}/api/sessions/${encodeURIComponent(session)}/start`, {
+  /**
+   * Bring the session to a state that shows a QR (or reconnects a linked phone).
+   * A QR that nobody scans in time leaves the session FAILED, and WAHA ignores /start for a FAILED session
+   * ("Session is already running"), so FAILED needs /restart. Does nothing while it is starting, showing a QR or linked.
+   */
+  async startSession(session = config.waha.session): Promise<HttpResult & { action: "none" | "start" | "restart" }> {
+    const { status } = await waha.sessionStatus(session);
+    if (status === "WORKING" || status === "SCAN_QR_CODE" || status === "STARTING") {
+      return { ok: true, status: 200, data: null, action: "none" };
+    }
+    const action = status === "STOPPED" ? "start" : "restart";
+    const r = await httpJson(`${config.waha.url}/api/sessions/${encodeURIComponent(session)}/${action}`, {
       method: "POST",
       headers: headers(),
     });
+    return { ...r, action };
   },
 
   /** WhatsApp hides numbers in groups behind LIDs ("123...@lid"); WAHA knows the phone ("pn") once it has seen it. */

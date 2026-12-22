@@ -1,11 +1,20 @@
 /** Central, lazily-read configuration. Never throws for a missing optional key (graceful degradation). */
 
+import { dropCommentValues } from "@shared/env";
+import { isLocalUrl } from "@shared/links";
+
+dropCommentValues(process.env);
+
 const bool = (v: string | undefined, d = false) => (v === undefined || v === "" ? d : /^(1|true|yes|on)$/i.test(v));
 const num = (v: string | undefined, d: number) => (v === undefined || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
 
 export const config = {
   get appUrl() {
     return (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  },
+  /** false while APP_URL is localhost: links to it open on this computer only */
+  get appUrlIsPublic() {
+    return !isLocalUrl(this.appUrl);
   },
   get port() {
     return num(process.env.PORT || process.env.WEB_PORT, 3000);

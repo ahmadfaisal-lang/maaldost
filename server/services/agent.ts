@@ -3,6 +3,7 @@
  * n8n: Webhook -> POST /api/agent/inbound (filter, dedupe, context, media, hard rules) -> AI Agent (tools) -> POST /api/agent/reply.
  */
 import { firstName, isGroupChatId, parseGroupMessage, type GroupSender } from "@shared/group";
+import { dropLocalLinks } from "@shared/links";
 import { normalizePhone } from "@shared/phone";
 import { detectHardRule, isStartMessage, replyHasFeedAmount, replyViolatesHealthRule } from "@shared/rules";
 import { templates } from "@shared/templates";
@@ -463,6 +464,12 @@ export async function handleReply(p: {
     // safety layer 2: feed amounts only from the ration tool
     guard = "ration_rule";
     text = "Sahi miqdar batane ke liye bata dein: kitne jaanwar hain, kaunse (bhains/gaye) aur har ek kitna litre doodh deti hai?";
+  }
+  // the chat memory may still hold an old localhost link; it never opens on a phone
+  const linkFree = dropLocalLinks(text);
+  if (linkFree !== text) {
+    guard ??= "local_link";
+    text = linkFree;
   }
   if (!text) text = templates.errorFallback();
   text = addressReply(text, ix);

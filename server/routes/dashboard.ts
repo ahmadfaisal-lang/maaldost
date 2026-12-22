@@ -25,7 +25,7 @@ import {
 import { storage } from "../lib/storage";
 import { waha } from "../lib/waha";
 import { aiBreakdown, kpis, ordersPerDay, topProducts, topQueries, zeroResultQueries } from "../services/analytics";
-import { startBroadcast, stopBroadcast } from "../services/automation";
+import { sendReminderNow, startBroadcast, stopBroadcast } from "../services/automation";
 import { clearDealerCache } from "../services/dealers";
 import { embedProduct, reembedAll } from "../services/embeddings";
 import { createFarmer, farmerProfile, findFarmerByPhone, listFarmers, updateFarmer } from "../services/farmers";
@@ -398,6 +398,15 @@ dashboardRouter.post(
   }, { roles: ["owner", "staff", "rider"] }),
 );
 
+// ------------------------------------------------------------------ reminders
+dashboardRouter.post(
+  "/reminders",
+  withSession(async (req, ctx) => {
+    const b = body(req, z.object({ farmerId: z.string().uuid(), type: z.enum(["reorder", "credit"]) }));
+    return sendReminderNow(ctx.dealerId, b.farmerId, b.type);
+  }, STAFF),
+);
+
 // ------------------------------------------------------------------ payments & ledger
 dashboardRouter.get(
   "/payments",
@@ -407,8 +416,12 @@ dashboardRouter.get(
     return { payments: rows };
   }),
 );
+const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+/** JSON, or multipart/form-data with the payment screenshot in `proof`. */
 dashboardRouter.post(
   "/payments",
+  signedIn,
+  upload.single("proof"),
   withSession(async (req, ctx) => {
     const b = body(
       req,
@@ -419,7 +432,12 @@ dashboardRouter.post(
         method: z.enum(["cash", "jazzcash", "easypaisa", "bank"]).default("cash"),
       }),
     );
-    return recordCashPayment(ctx.dealerId, ctx.userId, b);
+    let proofUrl: string | null = null;
+    if (req.file?.size) {
+      if (!PROOF_TYPES.includes(req.file.mimetype)) throw new HttpError(400, "The screenshot must be a JPG, PNG, WebP or PDF file");
+      proofUrl = (await storage().put(new Uint8Array(req.file.buffer), { mimeType: req.file.mimetype, prefix: "images" })).url;
+    }
+    return recordCashPayment(ctx.dealerId, ctx.userId, { ...b, proofUrl });
   }, STAFF),
 );
 dashboardRouter.post(
@@ -603,8 +621,11 @@ dashboardRouter.get(
 dashboardRouter.post(
   "/whatsapp/start",
   withSession(async () => {
-    await waha.startSession();
-    return { ok: true, message: "Session start requested" };
+    const r = await waha.startSession();
+    if (!r.ok) throw new HttpError(502, `WAHA could not ${r.action} the session${r.error ? `: ${r.error}` : ""}`);
+    const message =
+      r.action === "none" ? "Session is already running" : r.action === "restart" ? "New QR code requested" : "Session start requested";
+    return { ok: true, action: r.action, message };
   }, OWNER),
 );
 dashboardRouter.get("/workflow-runs", withSession(async () => ({ runs: await listRuns(200) })));

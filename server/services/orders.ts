@@ -70,6 +70,11 @@ export function trackUrl(o: Pick<Order, "publicToken">) {
   return `${config.appUrl}/track/${o.publicToken}`;
 }
 
+/** The tracking link for WhatsApp messages: null while the app has no public address (it would not open on a phone). */
+export function farmerTrackUrl(o: Pick<Order, "publicToken">) {
+  return config.appUrlIsPublic ? trackUrl(o) : null;
+}
+
 export async function getOrderWithItems(dealerId: string, orderId: string) {
   return OrderModel.findOne({ _id: orderId, dealerId }).lean<Order>();
 }
@@ -235,8 +240,8 @@ export async function confirmOrder(dealerId: string, orderId: string, p: { confi
   for (const it of o.items) {
     await ProductModel.updateOne({ _id: it.productId }, [{ $set: { stockBags: { $max: [0, { $subtract: ["$stockBags", it.qtyBags] }] } } }], { updatePipeline: true });
   }
-  const url = trackUrl(updated);
-  await notifyWorkflow("order-confirmed", await orderConfirmedPayload(updated, url));
+  const url = farmerTrackUrl(updated);
+  await notifyWorkflow("order-confirmed", await orderConfirmedPayload(updated));
   return {
     orderId: o.id,
     code: o.code,
@@ -249,7 +254,8 @@ export async function confirmOrder(dealerId: string, orderId: string, p: { confi
 }
 
 /** Everything the order-confirmed workflow needs, with texts built from shared/templates.ts. */
-async function orderConfirmedPayload(o: Order, url: string) {
+async function orderConfirmedPayload(o: Order) {
+  const url = trackUrl(o); // staff open it on the shop computer
   const f = await FarmerModel.findById(o.farmerId).lean<Farmer>();
   const area = o.areaId ? await AreaModel.findById(o.areaId).lean<Area>() : null;
   const itemsText = o.items.map((i) => `${i.qtyBags} bori ${i.productName}`).join(", ");
@@ -265,7 +271,7 @@ async function orderConfirmedPayload(o: Order, url: string) {
     trackUrl: url,
     source: o.source,
     notifyFarmer: o.source !== "whatsapp_ai",
-    farmerText: templates.orderConfirmed({ code: o.code, total: o.total, deliveryDate: o.deliveryDate, trackUrl: url }),
+    farmerText: templates.orderConfirmed({ code: o.code, total: o.total, deliveryDate: o.deliveryDate, trackUrl: farmerTrackUrl(o) }),
     noteText: `🧾 Order ${o.code} confirmed (${o.source.replace("_", " ")}): ${itemsText}. Total ${rs(o.total)} · ${o.paymentMethod}. Delivery ${o.deliveryDate ?? "-"}${area ? ` (${area.name})` : ""}. ${url}`,
     staffNumbers: config.outbound.staffNumbers,
     staffText: templates.staffAlertOrder({
@@ -342,7 +348,7 @@ export async function recentOrders(dealerId: string, farmerId: string, limit = 5
     deliveryDate: o.deliveryDate,
     createdAt: o.createdAt,
     items: o.items.map(orderLine),
-    trackUrl: trackUrl(o),
+    trackUrl: farmerTrackUrl(o),
   }));
 }
 
