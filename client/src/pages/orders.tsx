@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/order-status";
 import { Button, Card, CardBody, CardHeader, Field, Input, LinkButton, PageHeader, Select } from "@/components/ui";
 import { createManualOrder, setOrderStatus } from "@/lib/actions";
 import { Loaded, useView } from "@/lib/data";
+import { useSession } from "@/lib/session";
 import { useTitle } from "@/lib/title";
 import type { Area, OrderRow, Product } from "@/lib/types";
 import { ago, dateOnly, money } from "@shared/format";
@@ -28,7 +29,8 @@ export default function OrdersPage() {
   useTitle("Orders");
   const [sp] = useSearchParams();
   const view = useView<View>("orders");
-  const showNew = sp.get("new") === "1";
+  const isRider = useSession().user.role === "rider";
+  const showNew = sp.get("new") === "1" && !isRider;
   return (
     <Loaded view={view}>
       {({ orders: all, products, farmers: farmerList, areas: areaList }) => {
@@ -38,7 +40,7 @@ export default function OrdersPage() {
             <PageHeader
               title="Orders"
               description="Changing status notifies the farmer on WhatsApp (order-status-changed workflow)."
-              actions={!showNew && <LinkButton href="/orders?new=1">New order</LinkButton>}
+              actions={!showNew && !isRider && <LinkButton href="/orders?new=1">New order</LinkButton>}
             />
             {showNew && (
               <Card className="mb-6">

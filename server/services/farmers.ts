@@ -1,7 +1,7 @@
 import { escapeRegex } from "@shared/text";
 import { normalizePhone, toWhatsAppChatId } from "@shared/phone";
 import type { Language, Species, Stage } from "@shared/types";
-import { AreaModel, FarmerModel, HerdModel, OrderModel, type Area, type Farmer, type Herd, type Order } from "../db/models";
+import { AreaModel, FarmerModel, HerdModel, OrderModel, PaymentModel, type Area, type Farmer, type Herd, type Order } from "../db/models";
 import { config } from "../lib/config";
 import { balancesByFarmer, farmerBalance, lastPayment } from "./ledger";
 
@@ -78,6 +78,8 @@ export async function updateFarmer(
   dealerId: string,
   farmerId: string,
   patch: {
+    /** E.164, checked by the caller; only the dashboard may change it */
+    phone?: string;
     name?: string | null;
     village?: string | null;
     areaId?: string | null;
@@ -91,6 +93,10 @@ export async function updateFarmer(
   },
 ) {
   const set: Partial<Farmer> = {};
+  if (patch.phone !== undefined && !(await FarmerModel.exists({ _id: farmerId, dealerId, phone: patch.phone }))) {
+    // the old chat belongs to the old number: forget it, so nothing about this farmer goes there any more
+    Object.assign(set, { phone: patch.phone, whatsappChatId: toWhatsAppChatId(patch.phone), chatwootContactId: null, lastConversationId: null });
+  }
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.village !== undefined) set.village = patch.village;
   if (patch.language !== undefined) set.language = patch.language;
@@ -110,6 +116,10 @@ export async function updateFarmer(
     if (a) set.areaId = a.id;
   }
   if (Object.keys(set).length) await FarmerModel.updateOne({ _id: farmerId, dealerId }, { $set: set });
+  if (set.phone) {
+    const old = { dealerId, farmerId, chatwootConversationId: { $ne: null } };
+    await Promise.all([OrderModel.updateMany(old, { $set: { chatwootConversationId: null } }), PaymentModel.updateMany(old, { $set: { chatwootConversationId: null } })]);
+  }
   if (patch.herd?.length) await upsertHerd(farmerId, patch.herd);
   return getFarmer(dealerId, farmerId);
 }
@@ -227,7 +237,7 @@ export async function createFarmer(dealerId: string, p: { phone: string; name?: 
 
 /** Remove a farmer and everything that belongs only to them (Postgres used ON DELETE CASCADE). */
 export async function deleteFarmers(filter: Record<string, unknown>) {
-  const { AiInteractionModel, BroadcastRecipientModel, HandoffModel, LedgerEntryModel, OutboundLogModel, PaymentModel, ReminderModel } = await import("../db/models");
+  const { AiInteractionModel, BroadcastRecipientModel, HandoffModel, LedgerEntryModel, OutboundLogModel, ReminderModel } = await import("../db/models");
   const ids = (await FarmerModel.find(filter, { _id: 1 }).lean()).map((f) => f._id);
   if (!ids.length) return 0;
   const farmerId = { $in: ids };

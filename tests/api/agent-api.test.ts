@@ -116,6 +116,46 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     expect((await request(app).get("/api/views/layout").set("Cookie", temp)).status).toBe(401);
   });
 
+  it("lets a rider read only the orders pages", async () => {
+    const signIn = async (role: string) => {
+      const login = await request(app).post("/api/auth/login").send({ email: `${role}@demo.local`, password: process.env.SEED_PASSWORD || "demo1234" });
+      return String(login.headers["set-cookie"]).split(";")[0];
+    };
+    const [rider, staff] = await Promise.all([signIn("rider"), signIn("staff")]);
+    const { OrderModel } = await import("../../server/db/models");
+    const orderId = (await OrderModel.findOne({ dealerId }).lean())!._id;
+
+    // every read route of the dashboard, so a page added later is covered too
+    const { viewsRouter } = await import("../../server/routes/views");
+    const { dashboardRouter } = await import("../../server/routes/dashboard");
+    const reads = (prefix: string, router: typeof viewsRouter) =>
+      router.stack.flatMap((l) => (l.route && (l.route as unknown as { methods: Record<string, boolean> }).methods.get ? [prefix + l.route.path] : []));
+    const all = [...reads("/api/views", viewsRouter), ...reads("/api", dashboardRouter)];
+    const open = ["/api/views/layout", "/api/views/dashboard", "/api/views/health", "/api/views/orders", "/api/views/orders/:id", "/api/health", "/api/whatsapp/status"];
+    expect(all).toEqual(expect.arrayContaining([...open, "/api/views/payments", "/api/views/ledger", "/api/payments", "/api/files/*key"]));
+    for (const path of all.filter((p) => !open.includes(p))) {
+      const res = await request(app).get(path.replace(":id", farmerId).replace("*key", "images/x.png")).set("Cookie", rider);
+      expect([path, res.status]).toEqual([path, 403]);
+    }
+
+    for (const page of ["layout", "dashboard", "orders", `orders/${orderId}`]) {
+      expect([page, (await request(app).get(`/api/views/${page}`).set("Cookie", rider)).status]).toEqual([page, 200]);
+    }
+    const seen = (await request(app).get(`/api/views/orders/${orderId}`).set("Cookie", rider)).body;
+    expect(Object.keys(seen.farmer).sort()).toEqual(["id", "name", "phone", "village"]);
+    const totals = async (cookieOf: string) => {
+      const { today, week } = (await request(app).get("/api/views/dashboard").set("Cookie", cookieOf)).body;
+      return [today, week].flatMap((k) => ["revenue", "pendingPayments", "pendingAmount"].filter((f) => f in k)).length;
+    };
+    expect([await totals(rider), await totals(staff)]).toEqual([0, 6]);
+    const form = "/api/views/orders?new=1";
+    expect((await request(app).get(form).set("Cookie", rider)).body.farmers).toEqual([]);
+    expect((await request(app).get(form).set("Cookie", staff)).body.farmers.length).toBeGreaterThan(0);
+    for (const page of ["payments", "ledger", "farmers", "settings"]) {
+      expect([page, (await request(app).get(`/api/views/${page}`).set("Cookie", staff)).status]).toEqual([page, 200]);
+    }
+  });
+
   it("finds products with hybrid search", async () => {
     const res = await request(app).post("/api/agent/search").set("x-internal-key", KEY).send({ query: "doodh barhane wali wanda" });
     expect(res.status).toBe(200);
@@ -221,6 +261,34 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     expect(await recordOutbound(dealerId, { farmerId, kind: "price_update" })).toMatchObject({ ok: false, reason: "never_messaged" });
   });
 
+  it("edits a farmer from the dashboard; a new number leaves the old chat behind", async () => {
+    const { createFarmer } = await import("../../server/services/farmers");
+    const { FarmerModel, OrderModel } = await import("../../server/db/models");
+    const { createOrUpdateDraft } = await import("../../server/services/orders");
+    const tail = String(Date.now()).slice(-5);
+    const [a, b] = await Promise.all([createFarmer(dealerId, { phone: `+9239844${tail}`, name: "Edit A" }), createFarmer(dealerId, { phone: `+9239855${tail}`, name: "Edit B" })]);
+    await FarmerModel.updateOne({ _id: a.id }, { $set: { lastConversationId: 97, chatwootContactId: 5 } });
+    const d = await createOrUpdateDraft(dealerId, { farmerId: a.id, items: [{ productId, qtyBags: 1 }], areaId, paymentMethod: "cash", address: "test" });
+    const patch = (body: object) => request(app).patch(`/api/farmers/${a.id}`).set("Cookie", cookie).send(body);
+    const now = () => FarmerModel.findById(a.id).lean();
+    const orderChat = async () => (await OrderModel.findById(d.orderId).lean())!.chatwootConversationId;
+
+    // same number in the local form, new name and village: the chat stays
+    expect((await patch({ phone: `039844${tail}`, name: "Edit A2", village: "Chak 5" })).status).toBe(200);
+    expect(await now()).toMatchObject({ phone: `+9239844${tail}`, name: "Edit A2", village: "Chak 5", lastConversationId: 97 });
+    expect(await orderChat()).toBe(97);
+
+    expect((await patch({ phone: "0309 501654" })).status).toBe(400); // one digit short
+    const taken = await patch({ phone: b.phone, name: "nope" });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toMatch(/Edit B/);
+    expect(await now()).toMatchObject({ phone: `+9239844${tail}`, name: "Edit A2" }); // refused edits change nothing
+
+    expect((await patch({ phone: `0398 66${tail}` })).status).toBe(200);
+    expect(await now()).toMatchObject({ phone: `+9239866${tail}`, whatsappChatId: `9239866${tail}@c.us`, lastConversationId: null, chatwootContactId: null });
+    expect(await orderChat()).toBeNull();
+  });
+
   it("sends a reminder from the dashboard only when the farmer may get one", async () => {
     const { createFarmer, updateFarmer } = await import("../../server/services/farmers");
     const { FarmerModel, HerdModel, LedgerEntryModel, OrderModel, OutboundDayModel, OutboundLogModel, ReminderModel } = await import("../../server/db/models");
@@ -256,8 +324,27 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     await HerdModel.create({ farmerId: id, species: "buffalo", stage: "milking", count: 10, avgMilkLitres: 20 });
     const bagKg = (await OrderModel.findById(d.orderId).lean())!.items[0].bagKg;
     expect((await send("reorder")).body.text).toContain(`5 bori ~${Math.round((5 * bagKg) / 80)} din`);
-    expect((await send("credit")).body.text).toContain("baqaya");
+    const total = (await OrderModel.findById(d.orderId).lean())!.total;
+    const code = (await OrderModel.findById(d.orderId).lean())!.code;
+    const asked = await send("credit");
+    expect(asked.body.text).toContain(`(order ${code})`);
+    expect(asked.body.text.replace(/,/g, "")).toContain(`Rs ${total} baqi`);
+    expect(await listed()).toMatchObject({ due: { amount: total, orders: [code] } });
     expect(await ReminderModel.countDocuments({ farmerId: id, status: "sent" })).toBe(3);
+
+    // the weekly automatic one finds the same amount once it is a week old
+    const { creditDue } = await import("../../server/services/automation");
+    await ReminderModel.deleteMany({ farmerId: id, type: "credit" });
+    const weekly = async () => (await creditDue(dealerId)).due.find((x) => x.farmerId === id);
+    expect(await weekly()).toBeUndefined();
+    await LedgerEntryModel.updateMany({ farmerId: id }, { $set: { at: new Date(Date.now() - 8 * 86_400_000) } });
+    expect(await weekly()).toMatchObject({ balance: total, conversationId: 98 });
+
+    // paid without naming the order: the order is paid too, and there is nothing left to remind about
+    expect((await request(app).post("/api/payments").set("Cookie", cookie).send({ farmerId: id, amount: total, method: "cash" })).status).toBe(200);
+    expect((await OrderModel.findById(d.orderId).lean())!.paymentStatus).toBe("paid");
+    expect(await listed()).toMatchObject({ due: null });
+    expect((await send("credit")).status).toBe(409);
 
     await FarmerModel.updateOne({ _id: id }, { $set: { optedOutAt: new Date() } }); // STOP wins over the opt-in
     expect((await send("reorder")).status).toBe(403);

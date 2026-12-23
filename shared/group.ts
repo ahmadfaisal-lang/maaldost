@@ -13,6 +13,14 @@ export function isGroupChatId(id: string | null | undefined): boolean {
   return !!id && /@g\.us$/i.test(String(id).trim());
 }
 
+/**
+ * Not a chat: someone's WhatsApp Status ("status@broadcast"), a broadcast list or a channel.
+ * WAHA forwards a Status like a group message, and answering it would publish the answer as the shop's OWN Status.
+ */
+export function isPublicPostId(id: string | null | undefined): boolean {
+  return !!id && /@(broadcast|newsletter)$/i.test(String(id).trim());
+}
+
 export type GroupSender = {
   /** WhatsApp id of the sender: "923001234567@c.us" or "12345678901234@lid" */
   jid: string;

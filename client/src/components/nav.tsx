@@ -16,6 +16,8 @@ import {
   BellRing,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { canOpen } from "@/lib/session";
+import type { Role } from "@shared/types";
 
 const groups = [
   { title: "", items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
@@ -54,32 +56,31 @@ const groups = [
   },
 ];
 
-export function Nav({ role }: { role: string }) {
+export function Nav({ role }: { role: Role }) {
   const path = useLocation().pathname;
+  const visible = groups.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(role, i.href)) })).filter((g) => g.items.length > 0);
   return (
     <nav className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
-      {groups.map((g, gi) => (
+      {visible.map((g, gi) => (
         <div key={gi} className="flex gap-1 lg:mb-4 lg:flex-col lg:gap-0.5">
           {g.title && <div className="hidden px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-white/40 lg:block">{g.title}</div>}
-          {g.items
-            .filter((i) => role !== "rider" || ["/dashboard", "/orders"].includes(i.href))
-            .map((i) => {
-              const active = path === i.href || path.startsWith(`${i.href}/`);
-              const Icon = i.icon;
-              return (
-                <Link
-                  key={i.href}
-                  to={i.href}
-                  className={cn(
-                    "flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition",
-                    active ? "bg-white/12 font-medium text-white" : "text-white/70 hover:bg-white/8 hover:text-white",
-                  )}
-                >
-                  <Icon size={16} className={active ? "text-wheat" : ""} />
-                  {i.label}
-                </Link>
-              );
-            })}
+          {g.items.map((i) => {
+            const active = path === i.href || path.startsWith(`${i.href}/`);
+            const Icon = i.icon;
+            return (
+              <Link
+                key={i.href}
+                to={i.href}
+                className={cn(
+                  "flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition",
+                  active ? "bg-white/12 font-medium text-white" : "text-white/70 hover:bg-white/8 hover:text-white",
+                )}
+              >
+                <Icon size={16} className={active ? "text-wheat" : ""} />
+                {i.label}
+              </Link>
+            );
+          })}
         </div>
       ))}
     </nav>

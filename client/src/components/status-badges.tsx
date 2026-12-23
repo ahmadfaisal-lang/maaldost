@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useApi } from "@/lib/data";
 
 /** WhatsApp connection badge (polls WAHA through the API; never throws). */
-export function WhatsAppBadge() {
+export function WhatsAppBadge({ link }: { link: boolean }) {
   const { data, loading } = useApi<{ status: string; reachable?: boolean }>("/api/whatsapp/status");
   if (loading && !data) return <span className="text-xs text-ink-400">checking WhatsApp…</span>;
   const ok = data?.status === "WORKING";
@@ -13,14 +13,19 @@ export function WhatsAppBadge() {
       : data?.reachable === false || !data
         ? "WhatsApp offline (WAHA unreachable)"
         : `WhatsApp ${String(data.status).toLowerCase()}`;
-  return (
-    <Link
-      to="/settings/whatsapp"
-      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${ok ? "border-brand-100 bg-brand-50 text-brand" : "border-wheat-200 bg-wheat-50 text-wheat-700"}`}
-    >
+  const className = `inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${ok ? "border-brand-100 bg-brand-50 text-brand" : "border-wheat-200 bg-wheat-50 text-wheat-700"}`;
+  const content = (
+    <>
       <span className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} />
       {label}
+    </>
+  );
+  return link ? (
+    <Link to="/settings/whatsapp" className={className}>
+      {content}
     </Link>
+  ) : (
+    <span className={className}>{content}</span>
   );
 }
 

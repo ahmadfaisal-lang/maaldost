@@ -2,7 +2,7 @@
  * The WhatsApp agent pipeline on the MaalDost side (plan Section 7.2).
  * n8n: Webhook -> POST /api/agent/inbound (filter, dedupe, context, media, hard rules) -> AI Agent (tools) -> POST /api/agent/reply.
  */
-import { firstName, isGroupChatId, parseGroupMessage, type GroupSender } from "@shared/group";
+import { firstName, isGroupChatId, isPublicPostId, parseGroupMessage, type GroupSender } from "@shared/group";
 import { dropLocalLinks } from "@shared/links";
 import { normalizePhone } from "@shared/phone";
 import { detectHardRule, isStartMessage, replyHasFeedAmount, replyViolatesHealthRule } from "@shared/rules";
@@ -39,6 +39,8 @@ export interface ParsedEvent {
   phone: string | null;
   contactName: string | null;
   dryRun: boolean;
+  /** a WhatsApp Status, broadcast list or channel: never answered */
+  isPublicPost: boolean;
   /** WhatsApp group chat: one Chatwoot conversation shared by every member */
   isGroup: boolean;
   /** the member who wrote this group message (from WAHA's "👥 *Name (number)*" header) */
@@ -64,6 +66,7 @@ export function parseChatwootEvent(raw: AnyObj): ParsedEvent {
     metaSender.phone_number ?? sender.phone_number ?? metaSender.identifier ?? sender.identifier ?? conv?.contact_inbox?.source_id ?? null;
   const content = String(p.content ?? "").trim();
   const chatIdentifier = metaSender.identifier ?? sender.identifier ?? null;
+  const isPublicPost = [metaSender, sender].some((s) => isPublicPostId(s.identifier) || isPublicPostId(s.custom_attributes?.waha_whatsapp_chat_id));
   const header = parseGroupMessage(content);
   const isGroup = isGroupChatId(chatIdentifier) || (!!header && !metaSender.phone_number && !sender.phone_number);
   const groupSender = isGroup ? header : null;
@@ -85,6 +88,7 @@ export function parseChatwootEvent(raw: AnyObj): ParsedEvent {
       : phoneRaw ? normalizePhone(String(phoneRaw)) : null,
     contactName: isGroup ? groupSender?.name ?? null : metaSender.name ?? sender.name ?? null,
     dryRun: config.dryRun || raw?.dry_run === true || p?.dry_run === true || raw?.meta?.dry_run === true,
+    isPublicPost,
     isGroup,
     groupSender,
   };
@@ -223,6 +227,7 @@ export async function handleInbound(raw: AnyObj): Promise<InboundResult> {
   if (e.event !== "message_created") return { action: "skip", reason: `event:${e.event || "none"}` };
   if (e.messageType !== "incoming") return { action: "skip", reason: `message_type:${e.messageType}` };
   if (e.isPrivate) return { action: "skip", reason: "private" };
+  if (e.isPublicPost) return { action: "skip", reason: "whatsapp_status_or_channel" };
   if (e.senderType && e.senderType !== "contact") return { action: "skip", reason: `sender:${e.senderType}` };
   if (!e.conversationId || !e.messageId) return { action: "skip", reason: "missing_ids" };
   if (e.conversationStatus && e.conversationStatus !== "pending") {

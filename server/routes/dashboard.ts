@@ -27,6 +27,7 @@ import { waha } from "../lib/waha";
 import { aiBreakdown, kpis, ordersPerDay, topProducts, topQueries, zeroResultQueries } from "../services/analytics";
 import { sendReminderNow, startBroadcast, stopBroadcast } from "../services/automation";
 import { clearDealerCache } from "../services/dealers";
+import { refreshFarmerPayments } from "../services/dues";
 import { embedProduct, reembedAll } from "../services/embeddings";
 import { createFarmer, farmerProfile, findFarmerByPhone, listFarmers, updateFarmer } from "../services/farmers";
 import { serviceHealth } from "../services/health";
@@ -39,7 +40,7 @@ import { calculateForHerd } from "../services/ration";
 import { areaInput } from "../services/schemas";
 import { hybridSearch } from "../services/search";
 import { listRuns } from "../services/workflows";
-import { body, HttpError, loadSession, query, withSession } from "./http";
+import { ANY_ROLE, body, HttpError, loadSession, query, withSession } from "./http";
 
 export const dashboardRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -48,6 +49,12 @@ const STAFF = { roles: ["owner" as const, "staff" as const] };
 const SPECIES = z.enum(["buffalo", "cow", "goat", "sheep"]);
 const STAGES = z.enum(["milking", "dry", "heifer", "calf", "fattening"]);
 const herdLine = z.object({ species: SPECIES, stage: STAGES, count: z.coerce.number().int().min(0), avgMilkLitres: z.coerce.number().min(0).nullish() });
+/** A number typed by staff. Stricter than normalizePhone: a missing digit must not be saved. */
+function typedPhone(input: string): string {
+  const p = normalizePhone(input);
+  if (!p || p.startsWith("+0") || (p.startsWith("+92") && p.length !== 13)) throw new HttpError(400, "This phone number is not complete. Write it like 0300 1234567.");
+  return p;
+}
 const safeUser = ({ passwordHash: _p, ...u }: User) => u;
 
 // ------------------------------------------------------------------ health + analytics
@@ -305,8 +312,9 @@ dashboardRouter.post(
         creditLimit: z.coerce.number().int().min(0).optional(),
       }),
     );
-    if (await findFarmerByPhone(ctx.dealerId, b.phone)) throw new HttpError(409, "A farmer with this number already exists");
-    return createFarmer(ctx.dealerId, b);
+    const phone = typedPhone(b.phone);
+    if (await findFarmerByPhone(ctx.dealerId, phone)) throw new HttpError(409, "A farmer with this number already exists");
+    return createFarmer(ctx.dealerId, { ...b, phone });
   }, STAFF),
 );
 dashboardRouter.get(
@@ -323,6 +331,7 @@ dashboardRouter.patch(
     const b = body(
       req,
       z.object({
+        phone: z.string().optional(),
         name: z.string().nullish(),
         village: z.string().nullish(),
         areaId: z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullish()),
@@ -334,7 +343,10 @@ dashboardRouter.patch(
         herd: z.array(herdLine).optional(),
       }),
     );
-    const f = await updateFarmer(ctx.dealerId, params.id, b);
+    const phone = b.phone === undefined ? undefined : typedPhone(b.phone);
+    const other = phone ? await findFarmerByPhone(ctx.dealerId, phone) : null;
+    if (other && other.id !== params.id) throw new HttpError(409, `${other.name ?? "Another farmer"} already has this number`);
+    const f = await updateFarmer(ctx.dealerId, params.id, { ...b, phone });
     if (!f) throw new HttpError(404, "Not found");
     return farmerProfile(ctx.dealerId, f.id);
   }, STAFF),
@@ -395,7 +407,7 @@ dashboardRouter.post(
     const b = body(req, z.object({ status: z.enum(["confirmed", "dispatched", "delivered", "cancelled"]) }));
     if (ctx.role === "rider" && !["dispatched", "delivered"].includes(b.status)) throw new HttpError(403, "Riders can only mark dispatched/delivered");
     return changeOrderStatus(ctx.dealerId, params.id, b.status, ctx.userId);
-  }, { roles: ["owner", "staff", "rider"] }),
+  }, ANY_ROLE),
 );
 
 // ------------------------------------------------------------------ reminders
@@ -469,7 +481,9 @@ dashboardRouter.post(
     const b = body(req, z.object({ farmerId: z.string().uuid(), type: z.enum(["debit", "credit"]), amount: z.coerce.number().int().positive("Amount must be positive"), note: z.string().default("Manual entry") }));
     const farmer = await FarmerModel.exists({ _id: b.farmerId, dealerId: ctx.dealerId });
     if (!farmer) throw new HttpError(404, "Farmer not found");
-    return (await LedgerEntryModel.create({ ...b, note: b.note || "Manual entry", dealerId: ctx.dealerId, createdBy: ctx.userId })).toJSON();
+    const entry = await LedgerEntryModel.create({ ...b, note: b.note || "Manual entry", dealerId: ctx.dealerId, createdBy: ctx.userId });
+    await refreshFarmerPayments(ctx.dealerId, b.farmerId);
+    return entry.toJSON();
   }, OWNER),
 );
 
@@ -605,7 +619,7 @@ dashboardRouter.get(
   withSession(async () => {
     const s = await waha.sessionStatus();
     return { ...s, connected: s.status === "WORKING", message: s.status === "WORKING" ? "WhatsApp connected" : s.status === "SCAN_QR_CODE" ? "WhatsApp not connected: scan the QR code" : `WhatsApp ${s.status}` };
-  }),
+  }, ANY_ROLE),
 );
 dashboardRouter.get(
   "/whatsapp/qr",
@@ -630,10 +644,11 @@ dashboardRouter.post(
 );
 dashboardRouter.get("/workflow-runs", withSession(async () => ({ runs: await listRuns(200) })));
 
-/** Uploaded files (payment proofs, voice notes, docs). Staff only. */
+/** Uploaded files (payment proofs, voice notes, docs). Owner and staff only. */
 dashboardRouter.get("/files/*key", async (req, res) => {
-  if (!(await loadSession(req))) {
-    res.status(401).json({ error: "Not signed in" });
+  const user = await loadSession(req);
+  if (!user || user.role === "rider") {
+    res.status(user ? 403 : 401).json({ error: user ? "Not allowed for your role" : "Not signed in" });
     return;
   }
   const key = ([] as string[]).concat((req.params as Record<string, string | string[]>).key).join("/");

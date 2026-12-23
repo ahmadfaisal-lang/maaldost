@@ -1,10 +1,12 @@
+import { Pencil } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { Form, GetForm } from "@/components/form";
 import { Link } from "@/components/link";
 import { ReminderSwitch } from "@/components/send-reminder";
-import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, PageHeader, SampleBadge, Select, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, LinkButton, PageHeader, SampleBadge, Select, Table, Td, Th } from "@/components/ui";
 import { saveFarmer } from "@/lib/actions";
 import { Loaded, useView } from "@/lib/data";
+import { useSession } from "@/lib/session";
 import { useTitle } from "@/lib/title";
 import type { Area, Farmer } from "@/lib/types";
 import { ago, money } from "@shared/format";
@@ -14,6 +16,7 @@ type Row = Farmer & { areaName: string | null; herdCount: number; balance: numbe
 
 export default function FarmersPage() {
   useTitle("Farmers");
+  const canEdit = useSession().user.role !== "rider";
   const [sp] = useSearchParams();
   const view = useView<{ areas: Area[]; farmers: Row[] }>("farmers");
   return (
@@ -22,7 +25,7 @@ export default function FarmersPage() {
         <>
           <PageHeader title="Farmers" description="Everyone who has messaged on WhatsApp or been added by staff." />
           <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-            <Card>
+            <Card className="min-w-0">
               <CardBody className="border-b border-line">
                 <GetForm className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto_auto]">
                   <Input name="q" placeholder="Search name, phone, village" defaultValue={sp.get("q") ?? ""} />
@@ -68,11 +71,20 @@ export default function FarmersPage() {
                     {list.map((f) => (
                       <tr key={f.id} className="hover:bg-paper/50">
                         <Td>
-                          <Link href={`/farmers/${f.id}`} className="font-medium text-brand hover:underline">
-                            {f.name ?? "(no name)"}
-                          </Link>{" "}
-                          {f.isSample && <SampleBadge />}
-                          <div className="text-xs text-ink-400">{formatPhoneLocal(f.phone)}</div>
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <Link href={`/farmers/${f.id}`} className="font-medium text-brand hover:underline">
+                                {f.name ?? "(no name)"}
+                              </Link>{" "}
+                              {f.isSample && <SampleBadge />}
+                              <div className="text-xs whitespace-nowrap text-ink-400">{formatPhoneLocal(f.phone)}</div>
+                            </div>
+                            {canEdit && (
+                              <LinkButton href={`/farmers/${f.id}?edit=1`} variant="secondary" className="px-3 py-1.5" aria-label={`edit ${f.name ?? f.phone}`}>
+                                <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                              </LinkButton>
+                            )}
+                          </div>
                         </Td>
                         <Td>{f.areaName ?? f.village ?? "-"}</Td>
                         <Td className="tabular">{f.herdCount || "-"}</Td>

@@ -5,24 +5,14 @@ import type { PaymentMethod } from "@shared/types";
 import { FarmerModel, LedgerEntryModel, OrderModel, PaymentModel, type Farmer, type Order, type Payment } from "../db/models";
 import { config } from "../lib/config";
 import { HttpError } from "../routes/http";
-import { refreshPaymentStatus } from "./orders";
+import { refreshFarmerPayments, unpaidOrders } from "./dues";
 import { notifyWorkflow } from "./workflows";
 
 /** Placed orders that still need money, newest first. A screenshot waiting for a check counts as received. */
 export async function ordersAwaitingPayment(dealerId: string) {
-  const list = await OrderModel.find({ dealerId, status: { $in: ["confirmed", "dispatched", "delivered"] }, paymentStatus: { $ne: "paid" } })
-    .sort({ confirmedAt: -1, createdAt: -1 })
-    .limit(200)
-    .lean<Order[]>();
-  const [farmers, sums] = await Promise.all([
-    FarmerModel.find({ _id: { $in: [...new Set(list.map((o) => o.farmerId))] } }, { name: 1, phone: 1 }).lean(),
-    PaymentModel.aggregate<{ _id: string; n: number }>([
-      { $match: { orderId: { $in: list.map((o) => o.id) }, status: { $in: ["verified", "claimed"] } } },
-      { $group: { _id: "$orderId", n: { $sum: "$amount" } } },
-    ]),
-  ]);
+  const list = (await unpaidOrders(dealerId)).slice(0, 200);
+  const farmers = await FarmerModel.find({ _id: { $in: [...new Set(list.map((o) => o.farmerId))] } }, { name: 1, phone: 1 }).lean();
   const farmerBy = new Map(farmers.map((f) => [f._id, f]));
-  const receivedBy = new Map(sums.map((s) => [s._id, s.n]));
   return list
     .map((o) => ({
       id: o.id,
@@ -32,12 +22,11 @@ export async function ordersAwaitingPayment(dealerId: string) {
       farmerPhone: farmerBy.get(o.farmerId)?.phone ?? null,
       items: o.items.map((i) => `${i.qtyBags} × ${i.productName}`).join(", "),
       total: o.total,
-      due: o.total - (receivedBy.get(o.id) ?? 0),
+      due: o.due,
       paymentMethod: o.paymentMethod,
       status: o.status,
       confirmedAt: o.confirmedAt ?? o.createdAt,
-    }))
-    .filter((o) => o.due > 0);
+    }));
 }
 
 export async function openOrdersForMatching(dealerId: string, farmerId: string) {
@@ -90,7 +79,7 @@ export async function claimPayment(
     status: "claimed",
     chatwootConversationId: p.conversationId ?? null,
   });
-  if (match) await refreshPaymentStatus(match.id);
+  if (match) await refreshFarmerPayments(dealerId, p.farmerId);
   await notifyWorkflow("payment-claimed", {
     paymentId: pay.id,
     amount: pay.amount,
@@ -124,11 +113,8 @@ export async function verifyPayment(dealerId: string, paymentId: string, userId:
   const done = await PaymentModel.findOneAndUpdate({ _id: pay.id, status: "claimed" }, { $set: { status: "verified", verifiedBy: userId, verifiedAt: new Date(), amount, orderId } }).lean();
   if (!done) throw new HttpError(409, "Payment was already handled");
   await LedgerEntryModel.create({ dealerId, farmerId: pay.farmerId, type: "credit", amount, orderId, paymentId: pay.id, note: `Payment ${pay.method}${pay.txnId ? ` ${pay.txnId}` : ""}`, createdBy: userId });
-  let code: string | null = null;
-  if (orderId) {
-    await refreshPaymentStatus(orderId);
-    code = (await OrderModel.findById(orderId, { code: 1 }).lean())?.code ?? null;
-  }
+  await refreshFarmerPayments(dealerId, pay.farmerId);
+  const code = orderId ? ((await OrderModel.findById(orderId, { code: 1 }).lean())?.code ?? null) : null;
   const f = await FarmerModel.findById(pay.farmerId).lean<Farmer>();
   await notifyWorkflow("payment-verified", {
     paymentId: pay.id,
@@ -146,7 +132,7 @@ export async function rejectPayment(dealerId: string, paymentId: string, userId:
   if (!pay) throw new HttpError(404, "Payment not found");
   if (pay.status !== "claimed") throw new HttpError(409, `Payment is already ${pay.status}`);
   await PaymentModel.updateOne({ _id: pay.id }, { $set: { status: "rejected", verifiedBy: userId, verifiedAt: new Date(), rejectReason: reason ?? null } });
-  if (pay.orderId) await refreshPaymentStatus(pay.orderId);
+  await refreshFarmerPayments(dealerId, pay.farmerId);
   return { ok: true };
 }
 
@@ -170,6 +156,6 @@ export async function recordCashPayment(dealerId: string, userId: string, p: { f
     proofUrl: p.proofUrl ?? null,
   });
   await LedgerEntryModel.create({ dealerId, farmerId: p.farmerId, type: "credit", amount: p.amount, orderId: p.orderId ?? null, paymentId: pay.id, note: p.note ?? `Payment ${p.method ?? "cash"}`, createdBy: userId });
-  if (p.orderId) await refreshPaymentStatus(p.orderId);
+  await refreshFarmerPayments(dealerId, p.farmerId);
   return pay.toJSON();
 }

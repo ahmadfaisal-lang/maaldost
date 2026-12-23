@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { firstName, isGroupChatId, parseGroupMessage } from "@shared/group";
-import { addressReply, parseChatwootEvent } from "../../server/services/agent";
+import { firstName, isGroupChatId, isPublicPostId, parseGroupMessage } from "@shared/group";
+import { addressReply, handleInbound, parseChatwootEvent } from "../../server/services/agent";
 
 describe("parseGroupMessage (WAHA group header)", () => {
   it("name + phone", () => {
@@ -41,6 +41,14 @@ describe("parseChatwootEvent in a group", () => {
   it("takes the member, not the group, as the farmer", () => {
     const e = parseChatwootEvent(event("👥 *Ali Raza (923001234567@c.us)*\n\nrate?", { id: 3, name: "Gaon Group", identifier: "120363012345678901@g.us" }));
     expect(e).toMatchObject({ isGroup: true, phone: "+923001234567", contactName: "Ali Raza", content: "rate?" });
+  });
+  it("never answers a WhatsApp Status, broadcast list or channel", async () => {
+    // the shape WAHA gives a Status: it looks like a group message with a sender header
+    const status = event("👥 *Umer (151303359610928@lid)*", { id: 9, name: "🟢 Status", identifier: "status@broadcast", custom_attributes: { waha_whatsapp_chat_id: "status@broadcast" } });
+    expect(await handleInbound(status)).toEqual({ action: "skip", reason: "whatsapp_status_or_channel" });
+    expect(await handleInbound(event("hi", { id: 9, custom_attributes: { waha_whatsapp_chat_id: "status@broadcast" } }))).toMatchObject({ reason: "whatsapp_status_or_channel" });
+    expect(["status@broadcast", "1700000000@broadcast", "120363000000000000@newsletter"].every(isPublicPostId)).toBe(true);
+    expect(["120363012345678901@g.us", "923001234567@c.us", "151303359610928@lid", null].some(isPublicPostId)).toBe(false);
   });
   it("private chats are unchanged, even with a header-like text", () => {
     const e = parseChatwootEvent(event("👥 *x (923009999999@c.us)*\n\nhi", { id: 4, name: "Bilal", phone_number: "+923001111111", identifier: "923001111111@c.us" }));

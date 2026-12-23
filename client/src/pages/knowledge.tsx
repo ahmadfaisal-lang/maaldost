@@ -38,7 +38,7 @@ export default function KnowledgePage() {
                 </Form>
               </Notice>
             )}
-            <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
               <div className="space-y-6">
                 <Card>
                   <CardHeader title="Documents" description="Upload markdown, text, PDF (unpdf) or an image of a printed guide (read by the vision model)." />

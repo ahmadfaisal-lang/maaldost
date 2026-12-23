@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { Logo } from "@/components/logo";
 import { Nav } from "@/components/nav";
+import { LinkButton, Notice } from "@/components/ui";
 import { DryRunBadge, LlmBadge, WhatsAppBadge } from "@/components/status-badges";
 import { logout } from "@/lib/actions";
 import { PageSkeleton, useApi } from "@/lib/data";
-import { SessionContext, type LayoutData } from "@/lib/session";
+import { canOpen, SessionContext, type LayoutData } from "@/lib/session";
 
 export function DashboardLayout() {
   const loc = useLocation();
@@ -36,7 +37,7 @@ export function DashboardLayout() {
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-end gap-2 border-b border-line bg-paper/90 px-4 py-2.5 backdrop-blur print:hidden lg:px-8">
           {s && <DryRunBadge on={s.dryRun} />}
           {s && <LlmBadge available={s.llm.available} />}
-          {s && <WhatsAppBadge />}
+          {s && <WhatsAppBadge link={canOpen(s.user.role, "/settings/whatsapp")} />}
           <button onClick={logout} className="rounded-full border border-line px-3 py-1 text-xs lg:hidden">
             Sign out
           </button>
@@ -44,7 +45,16 @@ export function DashboardLayout() {
         <main className="mx-auto max-w-7xl px-4 py-6 lg:px-8 lg:py-8">
           {s ? (
             <SessionContext.Provider value={s}>
-              <Outlet />
+              {canOpen(s.user.role, loc.pathname) ? (
+                <Outlet />
+              ) : (
+                <div className="mx-auto max-w-xl py-16">
+                  <Notice title="This page is for the owner and staff">Your rider account can open the Dashboard and Orders.</Notice>
+                  <LinkButton href="/orders" className="mt-4">
+                    Go to Orders
+                  </LinkButton>
+                </div>
+              )}
             </SessionContext.Provider>
           ) : (
             <PageSkeleton />

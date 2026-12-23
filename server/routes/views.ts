@@ -31,22 +31,25 @@ import { config } from "../lib/config";
 import { waha } from "../lib/waha";
 import { aiBreakdown, kpis, ordersPerDay, topProducts, topQueries, zeroResultQueries } from "../services/analytics";
 import { getDealer } from "../services/dealers";
+import { paymentsDue } from "../services/dues";
 import { embeddingCoverage } from "../services/embeddings";
 import { farmerProfile, getFarmer, listFarmers } from "../services/farmers";
 import { serviceHealth } from "../services/health";
 import { docChunks, listDocs, listFaqs, listGlossary } from "../services/knowledge";
-import { balancesByFarmer, ledgerFor, ledgerSummaryByFarmer } from "../services/ledger";
+import { ledgerFor, ledgerSummaryByFarmer } from "../services/ledger";
 import { getOrderWithItems, listOrders, recentOrders, trackUrl } from "../services/orders";
 import { outboundStatus } from "../services/outbound";
 import { ordersAwaitingPayment } from "../services/payments";
 import { getProduct, listProducts, productPriceHistory } from "../services/products";
 import { calculateForFarmer, calculateForHerd, loadRationInputs, rationRulesAreSample } from "../services/ration";
 import { listRuns } from "../services/workflows";
-import { HttpError, query, withSession } from "./http";
+import { ANY_ROLE, HttpError, query, withSession } from "./http";
 
 export const viewsRouter = Router();
 const areasOf = (dealerId: string) => AreaModel.find({ dealerId }).sort({ name: 1 }).lean<Area[]>();
 const safeUser = ({ passwordHash: _p, ...u }: User) => u;
+/** The dashboard numbers a rider may see: no shop sales or pending payment totals. */
+const withoutMoney = ({ revenue: _r, pendingPayments: _n, pendingAmount: _a, ...k }: Awaited<ReturnType<typeof kpis>>) => k;
 
 /** Shell: who is signed in, the dealer, header badges. */
 viewsRouter.get(
@@ -61,23 +64,26 @@ viewsRouter.get(
       dryRun: config.dryRun,
       llm: { available: ai.llmAvailable, provider: ai.provider, model: ai.llmModel },
     };
-  }),
+  }, ANY_ROLE),
 );
 
 viewsRouter.get(
   "/dashboard",
   withSession(async (_req, ctx) => {
     const [today, week, orders, sample] = await Promise.all([kpis(ctx.dealerId, 1), kpis(ctx.dealerId, 7), listOrders(ctx.dealerId), rationRulesAreSample(ctx.dealerId)]);
-    return { today, week, latest: orders.slice(0, 8), sample };
-  }),
+    const latest = orders.slice(0, 8);
+    if (ctx.role === "rider") return { today: withoutMoney(today), week: withoutMoney(week), latest, sample };
+    return { today, week, latest, sample };
+  }, ANY_ROLE),
 );
 
-viewsRouter.get("/health", withSession(async () => serviceHealth()));
+viewsRouter.get("/health", withSession(async () => serviceHealth(), ANY_ROLE));
 
 viewsRouter.get(
   "/orders",
   withSession(async (req, ctx) => {
-    const showNew = query(req).get("new") === "1";
+    // the new-order form lists every farmer and product: not for riders, who cannot create orders
+    const showNew = query(req).get("new") === "1" && ctx.role !== "rider";
     const orders = await listOrders(ctx.dealerId);
     if (!showNew) return { orders, products: [], farmers: [], areas: [] };
     const [products, farmers, areas] = await Promise.all([
@@ -86,7 +92,7 @@ viewsRouter.get(
       areasOf(ctx.dealerId),
     ]);
     return { orders, products, farmers: farmers.map((f) => ({ id: f._id, name: f.name, phone: f.phone })), areas };
-  }),
+  }, ANY_ROLE),
 );
 
 viewsRouter.get(
@@ -99,16 +105,18 @@ viewsRouter.get(
       o.areaId ? AreaModel.findById(o.areaId).lean<Area>() : null,
       PaymentModel.find({ dealerId: ctx.dealerId, orderId: o.id }).lean<Payment[]>(),
     ]);
+    const rider = ctx.role === "rider";
     return {
       order: o,
-      farmer,
+      // a rider sees who to deliver to and what is paid, not the farmer's credit, notes or receipts
+      farmer: rider && farmer ? { id: farmer.id, name: farmer.name, phone: farmer.phone, village: farmer.village } : farmer,
       area,
-      payments,
+      payments: rider ? payments.map((p) => ({ id: p.id, method: p.method, amount: p.amount, status: p.status })) : payments,
       next: ORDER_TRANSITIONS[o.status].filter((s) => s !== "cancelled"),
       trackUrl: trackUrl(o),
       chatUrl: chatwoot.conversationUrl(o.chatwootConversationId ?? farmer?.lastConversationId),
     };
-  }),
+  }, ANY_ROLE),
 );
 
 viewsRouter.get(
@@ -133,15 +141,16 @@ viewsRouter.get(
   withSession(async (_req, ctx, params) => {
     const f = await getFarmer(ctx.dealerId, params.id);
     if (!f) throw new HttpError(404, "Farmer not found");
-    const [profile, orders, ledger, ration, ai, areas] = await Promise.all([
+    const [profile, orders, ledger, ration, ai, areas, dues] = await Promise.all([
       farmerProfile(ctx.dealerId, f.id),
       recentOrders(ctx.dealerId, f.id, 20),
       ledgerFor(ctx.dealerId, f.id),
       calculateForFarmer(ctx.dealerId, f.id),
       AiInteractionModel.find({ farmerId: f.id }).sort({ at: -1 }).limit(20).lean<AiInteraction[]>(),
       areasOf(ctx.dealerId),
+      paymentsDue(ctx.dealerId),
     ]);
-    return { farmer: f, profile, orders, ledger, ration, ai, areas, chatUrl: chatwoot.conversationUrl(f.lastConversationId) };
+    return { farmer: f, due: dues.get(f.id) ?? null, profile, orders, ledger, ration, ai, areas, chatUrl: chatwoot.conversationUrl(f.lastConversationId) };
   }),
 );
 
@@ -234,14 +243,14 @@ viewsRouter.get(
     const farmers = await FarmerModel.find({ _id: { $in: [...new Set(list.map((r) => r.farmerId))] } }, { name: 1, phone: 1 }).lean();
     const fBy = new Map(farmers.map((f) => [f._id, f]));
     // everyone who has written to the shop, latest first; the page turns reminders on or off for each
-    const [writers, balances] = await Promise.all([
+    const [writers, dues] = await Promise.all([
       FarmerModel.find({ dealerId: ctx.dealerId, lastMessageAt: { $ne: null } }).sort({ lastMessageAt: -1 }).limit(200).lean<Farmer[]>(),
-      balancesByFarmer(ctx.dealerId),
+      paymentsDue(ctx.dealerId),
     ]);
     return {
       rows: list.map((r) => ({ r, name: fBy.get(r.farmerId)?.name ?? null, phone: fBy.get(r.farmerId)?.phone ?? null })),
       cap: await outboundStatus(ctx.dealerId),
-      farmers: writers.map((f) => ({ id: f.id, name: f.name, phone: f.phone, balance: balances.get(f.id) ?? 0, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId })),
+      farmers: writers.map((f) => ({ id: f.id, name: f.name, phone: f.phone, due: dues.get(f.id) ?? null, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId })),
     };
   }),
 );

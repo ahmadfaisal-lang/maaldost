@@ -2,6 +2,7 @@ import { Link } from "@/components/link";
 import { StatusBadge } from "@/components/order-status";
 import { Card, CardBody, CardHeader, Empty, LinkButton, Notice, PageHeader, Stat, Table, Td, Th } from "@/components/ui";
 import { Loaded, useApi, useView } from "@/lib/data";
+import { useSession } from "@/lib/session";
 import { useTitle } from "@/lib/title";
 import type { Kpis, OrderRow, ServiceHealth } from "@/lib/types";
 import { ago, money } from "@shared/format";
@@ -28,6 +29,7 @@ function Health() {
 
 export default function DashboardPage() {
   useTitle("Dashboard");
+  const isRider = useSession().user.role === "rider";
   const view = useView<{ today: Kpis; week: Kpis; latest: OrderRow[]; sample: boolean }>("dashboard");
   return (
     <Loaded view={view}>
@@ -37,15 +39,17 @@ export default function DashboardPage() {
             title="Dashboard"
             description="Today and the last 7 days at a glance."
             actions={
-              <>
-                <LinkButton href="/orders?new=1">New order</LinkButton>
-                <LinkButton href="/search-tester" variant="secondary">
-                  Search tester
-                </LinkButton>
-              </>
+              !isRider && (
+                <>
+                  <LinkButton href="/orders?new=1">New order</LinkButton>
+                  <LinkButton href="/search-tester" variant="secondary">
+                    Search tester
+                  </LinkButton>
+                </>
+              )
             }
           />
-          {sample && (
+          {sample && !isRider && (
             <Notice title="Ration rules are still SAMPLE values" className="mb-5">
               The bot adds “Ye aam andaza hai, dealer se confirm kar lein.” to every ration answer until you edit them.{" "}
               <Link className="underline" href="/ration-rules">
@@ -53,11 +57,15 @@ export default function DashboardPage() {
               </Link>
             </Notice>
           )}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={`grid grid-cols-2 gap-3 ${isRider ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
             <Stat tone="brand" label="Orders today" value={today.orders} sub={`${week.orders} in 7 days`} />
             <Stat label="Bags today" value={today.bags} sub={`${week.bags} in 7 days`} />
-            <Stat label="Revenue today" value={money(today.revenue)} sub={`${money(week.revenue)} in 7 days`} />
-            <Stat tone="wheat" label="Pending payments" value={today.pendingPayments} sub={money(today.pendingAmount)} />
+            {!isRider && (
+              <>
+                <Stat label="Revenue today" value={money(today.revenue)} sub={`${money(week.revenue)} in 7 days`} />
+                <Stat tone="wheat" label="Pending payments" value={today.pendingPayments} sub={money(today.pendingAmount)} />
+              </>
+            )}
             <Stat label="AI-handled (7d)" value={week.aiHandledPct === null ? "-" : `${week.aiHandledPct}%`} sub={`${week.chats} chats`} />
             <Stat label="Handoffs (7d)" value={week.handoffs} sub="to staff / vet" />
             <Stat label="Avg AI reply" value={week.avgAiReplySec === null ? "-" : `${week.avgAiReplySec}s`} sub="first reply, 7d" />

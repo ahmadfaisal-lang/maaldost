@@ -1,12 +1,14 @@
 import { Form } from "@/components/form";
 import { Button } from "@/components/ui";
 import { sendReminderAction, setRemindersAction } from "@/lib/actions";
+import { money } from "@shared/format";
 
 export interface ReminderFarmer {
   id: string;
   name: string | null;
   phone: string;
-  balance: number;
+  /** payment due, with the order codes; null when nothing is due */
+  due: { amount: number; orders: string[] } | null;
   /** the farmer agreed to reminders */
   on: boolean;
   /** the farmer wrote STOP */
@@ -30,6 +32,15 @@ export function ReminderSwitch({ farmerId, name, on }: { farmerId: string; name:
   );
 }
 
+/** "Rs 18,200 due (MD-1008)" */
+export function PaymentDueText({ due }: { due: NonNullable<ReminderFarmer["due"]> }) {
+  return (
+    <span className="font-medium text-red-800">
+      {money(due.amount)} due{due.orders.length > 0 && ` (${due.orders.slice(0, 3).join(", ")}${due.orders.length > 3 ? ", …" : ""})`}
+    </span>
+  );
+}
+
 /** The two send buttons for one farmer, or the reason why nothing can be sent. */
 export function SendReminder({ farmer: f }: { farmer: ReminderFarmer }) {
   if (f.stopped) return <p className="text-sm text-ink-600">Wrote STOP, so reminders are off.</p>;
@@ -41,10 +52,12 @@ export function SendReminder({ farmer: f }: { farmer: ReminderFarmer }) {
       <Button type="submit" name="type" value="reorder">
         Send reorder reminder
       </Button>
-      {f.balance > 0 && (
-        <Button type="submit" name="type" value="credit" variant="secondary">
-          Send credit reminder
+      {f.due ? (
+        <Button type="submit" name="type" value="credit" variant="wheat">
+          Send payment reminder
         </Button>
+      ) : (
+        <span className="text-sm text-ink-400">No payment due</span>
       )}
     </Form>
   );

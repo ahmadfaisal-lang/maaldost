@@ -10,8 +10,9 @@ export const templates = {
   /** staff send it by hand and we cannot work out how long the feed lasts (no herd or no delivered order) */
   reorderGeneral: (p: { name?: string | null; dealer: string }) =>
     `Assalam o alaikum ${hi(p.name)}! ${p.dealer} se: agar wanda khatam hone wala hai to abhi order kar dein.\nDobara order ke liye 'haan' likhein. Band karne ke liye STOP likhein.`,
-  credit: (p: { name?: string | null; balance: number; dealer: string }) =>
-    `Assalam o alaikum ${hi(p.name)}. ${p.dealer} ki taraf se yaad-dehani: aapka baqaya ${rs(p.balance)} hai.\nSuhulat se ada kar dein, JazzCash/Easypaisa ki screenshot yahan bhej sakte hain. STOP likhein to reminder band.`,
+  /** payment due: unpaid orders and udhaar together */
+  credit: (p: { name?: string | null; balance: number; orders?: string[]; dealer: string }) =>
+    `Assalam o alaikum ${hi(p.name)}. ${p.dealer} ki taraf se yaad-dehani: aapki payment ${rs(p.balance)} baqi hai${p.orders?.length ? ` (order ${p.orders.slice(0, 4).join(", ")}${p.orders.length > 4 ? " waghera" : ""})` : ""}.\nJazzCash/Easypaisa kar ke screenshot yahan bhej dein. Agar payment kar di hai to humein bata dein. STOP likhein to reminder band.`,
   priceUpdate: (p: { name?: string | null; text: string; dealer: string }) =>
     `${p.dealer} rate update: ${p.text}\nOrder ke liye bori ki tadaad likhein. STOP likhein to updates band.`,
   orderConfirmed: (p: { code: string; total: number; deliveryDate?: string | null; trackUrl?: string | null }) =>

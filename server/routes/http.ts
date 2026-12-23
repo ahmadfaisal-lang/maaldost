@@ -93,12 +93,16 @@ function send(res: Response, result: unknown) {
   res.json(result ?? { ok: true });
 }
 
-/** Dashboard routes: signed-in user (optionally restricted to roles). */
-export function withSession(handler: Handler<SessionCtx>, opts: { roles?: Role[] } = {}): RequestHandler {
+const OFFICE: Role[] = ["owner", "staff"];
+/** For the few routes a rider needs: their orders and the page frame around them. */
+export const ANY_ROLE: { roles: Role[] } = { roles: ["owner", "staff", "rider"] };
+
+/** Dashboard routes: signed-in owner or staff unless `roles` says otherwise, so a new route is closed to riders by default. */
+export function withSession(handler: Handler<SessionCtx>, { roles = OFFICE }: { roles?: Role[] } = {}): RequestHandler {
   return async (req, res) => {
     const ctx = await loadSession(req);
     if (!ctx) throw new HttpError(401, "Not signed in");
-    if (opts.roles && !opts.roles.includes(ctx.role)) throw new HttpError(403, "Not allowed for your role");
+    if (!roles.includes(ctx.role)) throw new HttpError(403, "Not allowed for your role");
     send(res, await handler(req, ctx, req.params as Params, res));
   };
 }

@@ -24,6 +24,7 @@ import {
 } from "../db/models";
 import { config } from "../lib/config";
 import { HttpError } from "../routes/http";
+import { refreshFarmerPayments } from "./dues";
 import { findArea, getFarmer, orderLine } from "./farmers";
 import { farmerBalance } from "./ledger";
 import { hybridSearch } from "./search";
@@ -237,6 +238,7 @@ export async function confirmOrder(dealerId: string, orderId: string, p: { confi
   const updated = await OrderModel.findOneAndUpdate({ _id: o.id, status: "draft" }, { $set: { status: "confirmed", confirmedAt: now } }, { returnDocument: "after" }).lean<Order>();
   if (!updated) throw new HttpError(409, `Order ${o.code} was already confirmed`);
   await LedgerEntryModel.create({ dealerId, farmerId: o.farmerId, type: "debit", amount: o.total, orderId: o.id, note: `Order ${o.code}`, at: now, createdBy: p.byUserId ?? "ai" });
+  await refreshFarmerPayments(dealerId, o.farmerId);
   for (const it of o.items) {
     await ProductModel.updateOne({ _id: it.productId }, [{ $set: { stockBags: { $max: [0, { $subtract: ["$stockBags", it.qtyBags] }] } } }], { updatePipeline: true });
   }
@@ -297,6 +299,7 @@ export async function cancelOrder(dealerId: string, orderId: string, byUserId?: 
   if (!done) throw new HttpError(409, `Order ${o.code} changed meanwhile, try again`);
   if (wasConfirmed) {
     await LedgerEntryModel.create({ dealerId, farmerId: o.farmerId, type: "credit", amount: o.total, orderId: o.id, note: `Cancelled ${o.code}`, createdBy: byUserId ?? "ai" });
+    await refreshFarmerPayments(dealerId, o.farmerId);
     for (const it of o.items) await ProductModel.updateOne({ _id: it.productId }, { $inc: { stockBags: it.qtyBags } });
     await notifyWorkflow("order-status-changed", {
       orderId: o.id,
@@ -379,15 +382,4 @@ export async function listOrders(dealerId: string, filters: { status?: OrderStat
     bags: o.items.reduce((s, i) => s + i.qtyBags, 0),
     paid: pBy.get(o.id) ?? 0,
   }));
-}
-
-/** Verified payments recalculate the order payment status. */
-export async function refreshPaymentStatus(orderId: string) {
-  const o = await OrderModel.findById(orderId).lean<Order>();
-  if (!o) return;
-  const sums = await PaymentModel.aggregate<{ _id: string; n: number }>([{ $match: { orderId } }, { $group: { _id: "$status", n: { $sum: "$amount" } } }]);
-  const paid = sums.find((s) => s._id === "verified")?.n ?? 0;
-  const claimed = sums.find((s) => s._id === "claimed")?.n ?? 0;
-  const status = paid >= o.total && o.total > 0 ? "paid" : paid > 0 ? "partial" : claimed > 0 ? "claimed" : "unpaid";
-  await OrderModel.updateOne({ _id: orderId }, { $set: { paymentStatus: status } });
 }

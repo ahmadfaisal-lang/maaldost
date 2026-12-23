@@ -28,7 +28,7 @@ import { config } from "../lib/config";
 import { waha } from "../lib/waha";
 import { HttpError } from "../routes/http";
 import { getDealer } from "./dealers";
-import { balancesByFarmer } from "./ledger";
+import { paymentsDue } from "./dues";
 import { recordOutbound } from "./outbound";
 import { calculateForHerd, farmerHerd } from "./ration";
 
@@ -105,17 +105,18 @@ async function queueReminder(dealerId: string, farmerId: string, type: Reminder[
 export async function creditDue(dealerId: string, now = new Date()) {
   const dealer = await getDealer(dealerId);
   const minDays = dealer.settings?.creditReminderMinDays ?? 7;
-  const balances = await balancesByFarmer(dealerId);
+  const dues = await paymentsDue(dealerId);
   const list = await FarmerModel.find({ dealerId, optInReminders: true, optedOutAt: null }).lean<Farmer[]>();
   const due = [];
   for (const f of list) {
-    const balance = balances.get(f.id) ?? 0;
-    if (balance <= 0) continue;
+    const owed = dues.get(f.id);
+    if (!owed) continue;
+    const balance = owed.amount;
     const lastDebit = await LedgerEntryModel.findOne({ farmerId: f.id, type: "debit" }).sort({ at: -1 }).lean<LedgerEntry>();
     if (lastDebit && now.getTime() - new Date(lastDebit.at).getTime() < minDays * DAY) continue; // not overdue yet
     const lastRem = await lastSentReminder(f.id, "credit");
     if (lastRem?.sentAt && now.getTime() - new Date(lastRem.sentAt).getTime() < 7 * DAY) continue; // max once a week
-    const text = templates.credit({ name: f.name, balance, dealer: dealer.name });
+    const text = templates.credit({ name: f.name, balance, orders: owed.orders, dealer: dealer.name });
     const reminderId = await queueReminder(dealerId, f.id, "credit", text, { balance });
     due.push({ reminderId, farmerId: f.id, name: f.name, phone: f.phone, conversationId: f.lastConversationId, balance, text });
   }
@@ -159,9 +160,9 @@ export async function sendReminderNow(dealerId: string, farmerId: string, type: 
   const dealer = (await getDealer(dealerId)).name;
   let text: string;
   if (type === "credit") {
-    const balance = (await balancesByFarmer(dealerId)).get(f.id) ?? 0;
-    if (balance <= 0) throw new HttpError(409, "This farmer owes nothing, so there is no credit to remind about.");
-    text = templates.credit({ name: f.name, balance, dealer });
+    const owed = (await paymentsDue(dealerId)).get(f.id);
+    if (!owed) throw new HttpError(409, "This farmer has no payment due.");
+    text = templates.credit({ name: f.name, balance: owed.amount, orders: owed.orders, dealer });
   } else {
     text = await reorderText(dealerId, f, dealer);
   }

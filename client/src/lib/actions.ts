@@ -17,7 +17,7 @@ const num = (f: FormData, k: string) => {
 const list = (f: FormData, k: string) => f.getAll(k).map(String).filter(Boolean);
 const orNull = (v: string | undefined) => (v ? v : null);
 
-/** Wrap an API call: success -> toast + refresh (+ navigate), failure -> red toast. */
+/** Wrap an API call: success -> toast + refresh (+ navigate), failure -> red toast. Resolves to whether it worked. */
 function action(fn: (f: FormData) => Promise<{ msg: string; to?: string } | void>) {
   return async (f: FormData) => {
     try {
@@ -25,8 +25,10 @@ function action(fn: (f: FormData) => Promise<{ msg: string; to?: string } | void
       if (r?.to) go(r.to);
       refresh();
       if (r?.msg) toast(r.msg);
+      return true;
     } catch (err) {
       toast((err as Error).message || "Something went wrong", "red");
+      return false;
     }
   };
 }
@@ -164,6 +166,7 @@ export const saveFarmer = action(async (f) => {
   await api(`/api/farmers/${id}`, {
     method: "PATCH",
     body: {
+      phone: str(f, "phone"),
       name: orNull(str(f, "name")),
       village: orNull(str(f, "village")),
       areaId: orNull(str(f, "areaId")),
@@ -177,11 +180,12 @@ export const saveFarmer = action(async (f) => {
 });
 
 export const saveHerdLine = action(async (f) => {
+  const count = f.has("remove") ? 0 : (num(f, "count") ?? 0);
   await api(`/api/farmers/${str(f, "farmerId")}`, {
     method: "PATCH",
-    body: { herd: [{ species: str(f, "species"), stage: str(f, "stage"), count: num(f, "count") ?? 0, avgMilkLitres: num(f, "avgMilkLitres") ?? null }] },
+    body: { herd: [{ species: str(f, "species"), stage: str(f, "stage"), count, avgMilkLitres: num(f, "avgMilkLitres") ?? null }] },
   });
-  return { msg: "Herd updated" };
+  return { msg: count ? "Herd saved" : "Removed from the herd" };
 });
 
 // ---------------------------------------------------------------- orders

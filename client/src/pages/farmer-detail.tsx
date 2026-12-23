@@ -1,10 +1,12 @@
-import { useParams } from "react-router";
+import { Pencil } from "lucide-react";
+import { useParams, useSearchParams } from "react-router";
+import { FarmerDetails, HerdRow } from "@/components/farmer-edit";
 import { Form } from "@/components/form";
 import { Link } from "@/components/link";
 import { StatusBadge } from "@/components/order-status";
-import { ReminderSwitch, SendReminder } from "@/components/send-reminder";
-import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, LinkButton, PageHeader, Select, Table, Td, Textarea, Th } from "@/components/ui";
-import { addLedgerEntryAction, recordPaymentAction, saveFarmer, saveHerdLine } from "@/lib/actions";
+import { PaymentDueText, ReminderSwitch, SendReminder, type ReminderFarmer } from "@/components/send-reminder";
+import { Badge, Button, Card, CardBody, CardHeader, Empty, Input, LinkButton, PageHeader, Select, Table, Td, Th } from "@/components/ui";
+import { addLedgerEntryAction, recordPaymentAction, saveHerdLine } from "@/lib/actions";
 import { Loaded, useApi } from "@/lib/data";
 import { useSession } from "@/lib/session";
 import { useTitle } from "@/lib/title";
@@ -16,6 +18,7 @@ import type { OrderStatus, PaymentStatus, Species, Stage } from "@shared/types";
 
 interface View {
   farmer: Farmer;
+  due: ReminderFarmer["due"];
   profile: { balance: number; herd: { species: Species; stage: Stage; count: number; avgMilkLitres: number | null }[] };
   orders: { orderId: string; code: string; createdAt: string; items: string[]; total: number; status: OrderStatus; paymentStatus: PaymentStatus }[];
   ledger: { id: string; note: string; at: string; type: "debit" | "credit"; amount: number }[];
@@ -28,17 +31,27 @@ interface View {
 export default function FarmerPage() {
   const { id } = useParams();
   const { user } = useSession();
+  const canEdit = user.role !== "rider";
+  // in the address, so the Edit link in the farmers list can open it
+  const [sp, setSp] = useSearchParams();
+  const editing = sp.get("edit") === "1";
+  const setEditing = (on: boolean) => setSp(on ? { edit: "1" } : {}, { replace: true, preventScrollReset: true });
   const view = useApi<View>(`/api/views/farmers/${id}`);
   useTitle(view.data ? (view.data.farmer.name ?? formatPhoneLocal(view.data.farmer.phone)) : "Farmer");
   return (
     <Loaded view={view}>
-      {({ farmer: f, profile, orders, ledger, ration, ai, areas: areaList, chatUrl: cwUrl }) => (
+      {({ farmer: f, due, profile, orders, ledger, ration, ai, areas: areaList, chatUrl: cwUrl }) => (
         <>
           <PageHeader
             title={f.name ?? formatPhoneLocal(f.phone)}
             description={`${formatPhoneLocal(f.phone)}${f.village ? ` · ${f.village}` : ""}`}
             actions={
               <>
+                {canEdit && !editing && (
+                  <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit details
+                  </Button>
+                )}
                 {cwUrl ? (
                   <LinkButton href={cwUrl} target="_blank" variant="secondary">
                     Open chat in Chatwoot
@@ -51,7 +64,7 @@ export default function FarmerPage() {
             }
           />
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-6 lg:col-span-2">
+            <div className="min-w-0 space-y-6 lg:col-span-2">
               <Card>
                 <CardHeader
                   title="Herd"
@@ -65,22 +78,23 @@ export default function FarmerPage() {
                       <Th>Count</Th>
                       <Th>Milk (L/animal)</Th>
                       <Th>Feed kg/day each</Th>
+                      <Th> </Th>
                     </tr>
                   </thead>
                   <tbody>
-                    {profile.herd.map((h, i) => (
-                      <tr key={i}>
-                        <Td>{speciesEn[h.species]}</Td>
-                        <Td>{stageEn[h.stage]}</Td>
-                        <Td className="tabular">{h.count}</Td>
-                        <Td className="tabular">{h.avgMilkLitres ?? "-"}</Td>
-                        <Td className="tabular">{ration.lines.find((l) => l.species === h.species && l.stage === h.stage)?.kgPerAnimal ?? "-"}</Td>
-                      </tr>
+                    {profile.herd.map((h) => (
+                      <HerdRow
+                        key={`${h.species}-${h.stage}`}
+                        farmerId={f.id}
+                        line={h}
+                        feedKg={ration.lines.find((l) => l.species === h.species && l.stage === h.stage)?.kgPerAnimal}
+                        canEdit={canEdit}
+                      />
                     ))}
                   </tbody>
                 </Table>
                 <CardBody className="border-t border-line">
-                  <Form action={saveHerdLine} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-5">
+                  <Form action={saveHerdLine} className="grid grid-cols-2 items-end gap-2 2xl:grid-cols-5">
                     <input type="hidden" name="farmerId" value={f.id} />
                     <Select name="species" aria-label="species">
                       {SPECIES.map((s) => (
@@ -96,10 +110,10 @@ export default function FarmerPage() {
                         </option>
                       ))}
                     </Select>
-                    <Input name="count" type="number" min={0} placeholder="count (0 = remove)" required />
+                    <Input name="count" type="number" min={1} placeholder="how many" required />
                     <Input name="avgMilkLitres" type="number" step="0.5" min={0} placeholder="milk L" />
                     <Button type="submit" variant="secondary">
-                      Set
+                      Add animals
                     </Button>
                   </Form>
                 </CardBody>
@@ -172,55 +186,23 @@ export default function FarmerPage() {
                 )}
               </Card>
             </div>
-            <div className="space-y-6">
-              <Card>
-                <CardHeader title="Profile" />
-                <CardBody>
-                  <Form action={saveFarmer} className="space-y-3">
-                    <input type="hidden" name="id" value={f.id} />
-                    <Field label="Name">
-                      <Input name="name" defaultValue={f.name ?? ""} />
-                    </Field>
-                    <Field label="Village">
-                      <Input name="village" defaultValue={f.village ?? ""} />
-                    </Field>
-                    <Field label="Area">
-                      <Select name="areaId" defaultValue={f.areaId ?? ""}>
-                        <option value="">-</option>
-                        {areaList.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    <Field label="Credit limit (Rs)">
-                      <Input name="creditLimit" type="number" min={0} defaultValue={f.creditLimit} />
-                    </Field>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input key={String(f.optInReminders)} type="checkbox" name="optInReminders" defaultChecked={f.optInReminders} /> Reorder & credit reminders
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="optInPriceUpdates" defaultChecked={f.optInPriceUpdates} /> Price updates
-                    </label>
-                    {f.optedOutAt && <div className="text-xs text-red-700">Farmer replied STOP on {dateTime(f.optedOutAt)}. Only turn opt-ins back on if they ask.</div>}
-                    <Field label="Notes">
-                      <Textarea name="notes" rows={2} defaultValue={f.notes ?? ""} />
-                    </Field>
-                    <Button type="submit">Save</Button>
-                  </Form>
-                </CardBody>
-              </Card>
-              {user.role !== "rider" && (
+            <div className="min-w-0 space-y-6">
+              <FarmerDetails farmer={f} areas={areaList} canEdit={canEdit} editing={editing} setEditing={setEditing} />
+              {canEdit && (
                 <Card>
                   <CardHeader
                     title="Reminders"
                     description="Turn on only if the farmer agreed."
                     actions={!f.optedOutAt && <ReminderSwitch farmerId={f.id} name={f.name ?? formatPhoneLocal(f.phone)} on={f.optInReminders} />}
                   />
-                  <CardBody>
+                  <CardBody className="space-y-3">
+                    {due && (
+                      <p className="text-sm">
+                        <PaymentDueText due={due} />
+                      </p>
+                    )}
                     <SendReminder
-                      farmer={{ id: f.id, name: f.name, phone: f.phone, balance: profile.balance, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId }}
+                      farmer={{ id: f.id, name: f.name, phone: f.phone, due, on: f.optInReminders, stopped: !!f.optedOutAt, hasChat: !!f.lastConversationId }}
                     />
                   </CardBody>
                 </Card>
