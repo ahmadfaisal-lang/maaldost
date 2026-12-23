@@ -11,6 +11,7 @@ import { buildContext, claimMessage, handleAgentFailure, handleInbound, handleRe
 import { farmerProfile, getFarmer, optOut, updateFarmer } from "../services/farmers";
 import { performHandoff } from "../services/handoff";
 import { farmerBalance, lastPayment } from "../services/ledger";
+import { sendLedgerSheet } from "../services/ledger-sheet";
 import { jsonArray, optBool, optStr, optUuid } from "../services/lenient";
 import { cancelOrder, confirmOrder, createOrUpdateDraft, recentOrders } from "../services/orders";
 import { claimPayment } from "../services/payments";
@@ -122,6 +123,14 @@ agentRouter.get(
       say: balance > 0 ? `Aapka baqaya ${rs(balance)} hai.` : "Aapka koi baqaya nahi hai. Shukriya!",
     };
   }),
+);
+
+/** Sends the farmer who is writing their ledger sheet: all debits and credits as a PDF. */
+agentRouter.post(
+  "/ledger-sheet",
+  withInternal(async (req, ctx) =>
+    sendLedgerSheet(ctx.dealerId, body(req, z.object({ farmerId: z.string().uuid(), conversationId: z.coerce.number().int().nullish(), isGroup: optBool, dryRun: optBool }))),
+  ),
 );
 
 const lowerEnum = <T extends [string, ...string[]]>(values: T, fallback?: T[number]) =>

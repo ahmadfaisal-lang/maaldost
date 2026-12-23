@@ -411,6 +411,7 @@ const TOOL_INTENT: Array<[string, string]> = [
   ["create_order_draft", "order"],
   ["cancel_order", "order_cancel"],
   ["calculate_ration", "ration"],
+  ["send_ledger_sheet", "ledger"],
   ["get_balance", "balance"],
   ["get_orders", "order_status"],
   ["search_catalog_and_guide", "product_info"],

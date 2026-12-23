@@ -42,6 +42,7 @@ flowchart LR
 | confirm_order | `POST /api/agent/orders/:id/confirm` | the farmer's **own latest message** is sent as `confirmedText`, must be a clear yes |
 | cancel_order | `POST /api/agent/orders/:id/cancel` | only before dispatch |
 | get_orders / get_balance | `GET /api/agent/orders`, `/balance/:farmerId` | |
+| send_ledger_sheet | `POST /api/agent/ledger-sheet` | PDF (pdfkit) of all debits and credits, sent through WAHA; text sheet if the file cannot go; never in groups |
 | request_human | `POST /api/agent/handoff` | Chatwoot note + labels + open |
 
 The farmer id, conversation id and message id are taken from the Preprocess node, never from the LLM.

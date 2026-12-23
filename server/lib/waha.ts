@@ -77,13 +77,14 @@ export const waha = {
     });
   },
 
-  async sendFile(phoneOrChatId: string, file: { url: string; mimetype: string; filename?: string }, caption?: string, session = config.waha.session) {
+  async sendFile(phoneOrChatId: string, file: ({ url: string } | { data: string }) & { mimetype: string; filename?: string }, caption?: string, session = config.waha.session) {
     const chatId = phoneOrChatId.includes("@") ? phoneOrChatId : toWhatsAppChatId(phoneOrChatId);
     if (!chatId) return { ok: false, status: 0, data: null, error: "invalid phone" };
     return httpJson(`${config.waha.url}/api/sendFile`, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ session, chatId, file, caption }),
+      timeoutMs: 20_000,
     });
   },
 

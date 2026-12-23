@@ -352,6 +352,49 @@ describe.skipIf(!hasDb)("orders, scoping and atomic guards (needs MongoDB)", () 
     await Promise.all([OutboundLogModel.deleteMany({ farmerId: id }), OutboundDayModel.deleteMany({}), LedgerEntryModel.deleteMany({ farmerId: id })]);
   });
 
+  it("sends a farmer only their own ledger sheet, as a PDF or as text", async () => {
+    const { createFarmer } = await import("../../server/services/farmers");
+    const { LedgerEntryModel, OrderModel } = await import("../../server/db/models");
+    const { waha } = await import("../../server/lib/waha");
+    const { chatwoot } = await import("../../server/lib/chatwoot");
+    const mine = await createFarmer(dealerId, { phone: `+9239812${String(Date.now()).slice(-5)}`, name: "Khaata ✨ Farmer" });
+    const ask = (more: object = {}) => request(app).post("/api/agent/ledger-sheet").set("x-internal-key", KEY).send({ farmerId: mine.id, conversationId: 97, isGroup: false, dryRun: false, ...more });
+    expect((await ask()).body).toMatchObject({ sent: false, entries: 0 });
+
+    const draft = await request(app).post("/api/agent/orders/draft").set("x-internal-key", KEY).send({ farmerId: mine.id, items: [{ productId, qtyBags: 2 }], areaId, paymentMethod: "cash", address: "test" });
+    await request(app).post(`/api/agent/orders/${draft.body.orderId}/confirm`).set("x-internal-key", KEY).send({ confirmedText: "haan" });
+    const order = (await OrderModel.findById(draft.body.orderId).lean())!;
+    await request(app).post("/api/payments").set("Cookie", cookie).send({ farmerId: mine.id, amount: 1000, method: "cash" });
+    await LedgerEntryModel.create({ dealerId, farmerId, type: "debit", amount: 777_777, note: "somebody else" });
+
+    const sendFile = vi.spyOn(waha, "sendFile").mockResolvedValue({ ok: true, status: 201, data: null });
+    const sendMessage = vi.spyOn(chatwoot, "sendMessage").mockResolvedValue({ ok: true, status: 200, data: null });
+    process.env.DRY_RUN = "false";
+    try {
+      const pdf = await ask();
+      expect(pdf.body).toMatchObject({ sent: true, format: "pdf", entries: 2, totalDebit: order.total, totalCredit: 1000, balance: order.total - 1000 });
+      const [to, file] = sendFile.mock.calls[0];
+      expect(to).toBe(mine.phone);
+      const { extractText, getDocumentProxy } = await import("unpdf");
+      const { text } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from((file as { data: string }).data, "base64"))), { mergePages: true });
+      for (const part of [order.code, "Khaata Farmer", "Debit", "Credit", order.total.toLocaleString("en-PK"), "Rs 1,000", (order.total - 1000).toLocaleString("en-PK")]) expect(text).toContain(part);
+      expect(text).not.toContain("777,777");
+      expect(sendMessage).not.toHaveBeenCalled();
+
+      sendFile.mockResolvedValue({ ok: false, status: 422, data: null, error: "not connected" });
+      expect((await ask()).body).toMatchObject({ sent: true, format: "text" });
+      expect(sendMessage.mock.calls[0][1]).toContain(`Debit Rs ${order.total.toLocaleString("en-PK")}`);
+
+      sendFile.mockClear();
+      expect((await ask({ isGroup: true })).body.say).toMatch(/private/);
+      expect(sendFile).not.toHaveBeenCalled();
+    } finally {
+      process.env.DRY_RUN = "true";
+      vi.restoreAllMocks();
+      await LedgerEntryModel.deleteMany({ note: "somebody else" });
+    }
+  });
+
   it("never exceeds the daily outbound cap under concurrency", async () => {
     const { recordOutbound } = await import("../../server/services/outbound");
     const { DealerModel, FarmerModel } = await import("../../server/db/models");

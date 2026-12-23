@@ -350,6 +350,13 @@ function agentWorkflow() {
       url: `/api/agent/balance/{{ ${P}.farmerId }}`,
     },
     {
+      name: "send_ledger_sheet",
+      desc: "Send the farmer their full ledger sheet (khaata, hisaab kitaab, statement) as a PDF on WhatsApp: every debit (orders) and credit (payments) with the running balance. Use it whenever they ask for their ledger, khaata, hisaab, statement or list of payments, and again each time they ask. It only sends the sheet of the number that is writing.",
+      method: "POST",
+      url: "/api/agent/ledger-sheet",
+      body: `={{ JSON.stringify({ farmerId: ${P}.farmerId, conversationId: ${P}.conversationId, isGroup: ${P}.isGroup, dryRun: ${P}.dryRun }) }}`,
+    },
+    {
       name: "request_human",
       desc: "Hand the chat to a staff member (or vet). Use when the farmer asks for a person, complains, has a payment problem, wants a bulk/special price, asks outside feed/orders, any sign of animal illness (reason animal_health), or you are unsure after one try.",
       method: "POST",
